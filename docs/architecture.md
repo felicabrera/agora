@@ -4,18 +4,45 @@ Este documento describe cómo está organizado el repositorio y por qué, para q
 próximas piezas se agreguen en el lugar correcto. No describe el protocolo completo: eso
 está en el documento de tesis.
 
-## Los tres repositorios
+Registra además el alcance del proyecto (planes Lite, Pro y Urna) y las siete decisiones
+de arquitectura de la hoja de ruta. La aprobación de este documento por el equipo en
+`development` es la aprobación conjunta de la fase 0: a partir de ahí, un cambio de alcance
+o de una de esas decisiones se hace modificando este archivo en un PR con review.
+
+## Planes y alcance
+
+ÁGORA se ofrece en tres planes que comparten **una sola plataforma** (`agora` + `faro`).
+Los tres forman parte del proyecto de grado. No son tres productos: son tres
+combinaciones de las mismas piezas, y cada pieza se diseña desde el principio para que
+los tres planes se enchufen sin rehacerla.
+
+| Plan | Qué es | Qué suma | Release |
+|---|---|---|---|
+| **Lite** | Elección remota desde el dispositivo del votante | Tokens de un solo uso, ceremonia de claves con dealer (n=5, t=3), FARO Público o Restringido | v1.0 — 21/03/2027 |
+| **Pro** | Lite para instituciones | Credenciales institucionales, modo Diferido de FARO, generación de claves sin dealer (DKG de Pedersen) | v1.1 — 02/05/2027 |
+| **Urna** | Votación presencial | Urna como cliente *plug and play* de los servidores: se registra, descarga la elección, vota sin red durante la jornada y al cierre entrega su lote firmado | v1.2 — 13/06/2027 |
+
+Lite se construye primero; Pro y Urna son segundas implementaciones de interfaces que ya
+existen en Lite, no ramas aparte del código.
+
+La urna (Go + Fyne en modo quiosco) se desarrolla y se prueba en cualquier Linux o
+máquina virtual, con TPM simulado (swtpm) y periféricos simulados. La puesta en marcha
+del hardware real (mini PC, imagen base endurecida, UKI, dm-verity, LUKS2 con TPM y PIN,
+RAUC) queda fuera de los sprints de desarrollo y se hace cuando el sistema esté completo.
+
+## Los repositorios
 
 | Repositorio | Rol | Lenguaje |
 |---|---|---|
-| **ÁGORA** (este) | El sistema de votación: cifra, prueba, agrega y descifra | Go |
-| **[FARO](https://github.com/felicabrera/faro)** | Log público append-only sobre Tessera, sitio y CLI de auditoría | Go + Next.js |
-| **[ÁBACO](https://github.com/felicabrera/abaco)** | Instrumento de medición del costo criptográfico | Go |
+| **ÁGORA** (este) | El sistema de votación: cifra, prueba, agrega y descifra. Incluye la API, la CLI de operador, la aplicación de la urna y la web | Go + web |
+| **[FARO](https://github.com/felicabrera/faro)** | Log público append-only sobre Tessera, `faro-verify` y explorador | Go + Next.js |
+
+ÁBACO, el benchmark del costo criptográfico, quedó fuera del alcance del proyecto el
+25/11/2026. Ningún repositorio de la plataforma depende de él.
 
 La dirección de las dependencias es deliberada y no debe invertirse:
 
 ```
-ÁBACO  ──importa──>  ÁGORA/crypto
 ÁGORA  ──cliente de──>  FARO   (HTTP, verificando todo lo que lee)
 FARO   ──no conoce──>  ÁGORA
 ```
@@ -23,6 +50,75 @@ FARO   ──no conoce──>  ÁGORA
 FARO no sabe nada de papeletas: almacena bytes opacos y prueba que no los alteró. Que esos
 bytes sean una papeleta válida es una conclusión de ÁGORA. Mantener esa frontera es lo que
 permite que FARO sea auditado por separado.
+
+## Decisiones de arquitectura
+
+Las siete decisiones que hacen que Lite, Pro y Urna sean una sola plataforma. Están
+aprobadas en la fase 0 y valen desde la fase 1.
+
+### 1. Una sola papeleta
+
+`crypto/ballot` y `crypto/tally` son Go puro, sin E/S y deterministas. El mismo paquete
+corre en el servidor, en el navegador (WebAssembly) y en la urna (binario Go). La
+criptografía **nunca** se reimplementa en otro lenguaje: si el cliente web necesita
+cifrar, carga `crypto/` compilado a WebAssembly.
+
+Consecuencia: la serialización canónica de la papeleta es una sola, y es la entrada del
+log. Dos implementaciones no pueden discrepar sobre qué se votó porque no hay dos
+implementaciones.
+
+### 2. Canal de emisión como interfaz
+
+El voto entra por dos canales: **remoto** (token + HTTP, Lite y Pro) y **lote de urna**
+(Urna). Los dos terminan en el mismo camino de aceptación:
+
+```
+canal remoto  ─┐
+               ├──>  aceptación atómica  ──>  outbox  ──>  FARO
+lote de urna  ─┘
+```
+
+La API tiene desde el principio un punto de ingreso de lotes que verifica la firma del
+lote, la cadena de hashes del diario y que los dos diarios de la urna coincidan. En
+Lite se ejercita con lotes de prueba generados por software.
+
+### 3. Habilitación del votante como interfaz
+
+Token de un solo uso (Lite), credencial institucional (Pro) y tarjeta con chip verificada
+sin red (Urna) implementan la misma interfaz de elegibilidad y consumo único. El resto
+del sistema pregunta "¿puede votar?" y "marcar como consumido", sin saber cuál de las
+tres hay detrás.
+
+### 4. Ceremonia de claves como interfaz
+
+Dealer con reparto verificado (Lite) y DKG de Pedersen sin dealer (Pro) producen la misma
+salida: la clave pública de la elección y los shares de los trustees que consume el
+descifrado por umbral de `crypto/threshold`. El escrutinio no distingue cómo se generaron.
+
+### 5. Modos de FARO como configuración
+
+**Público**, **Restringido** y **Diferido** son modos de configuración de un mismo log, no
+variantes del código. El modo Diferido también lo usa la urna, que publica después del
+cierre.
+
+### 6. Manifiesto con canales
+
+El manifiesto de la elección (`internal/election`) declara los canales habilitados
+(remoto, presencial), las mesas y las urnas habilitadas, y sus claves de firma. Se
+congela antes de abrir la elección y de él se deriva el `election_id`. Un lote de urna
+solo se acepta si la urna y su clave están en el manifiesto congelado.
+
+### 7. Urna enchufable y hardware detrás de interfaces
+
+La urna habla con los servidores solo por dos operaciones:
+
+1. **Alta y provisión**, antes de la jornada: registro de la urna y su clave de firma, y
+   descarga del manifiesto y de la clave pública de la elección.
+2. **Entrega del lote**, al cierre, firmado y por TLS mutuo.
+
+El TPM, el lector de tarjeta y la impresora (VVPAT) están detrás de interfaces con
+implementaciones simuladas, así que todo se desarrolla y se prueba sin el hardware. La
+aplicación va en `cmd/agora-urna`; la web, en `web/`.
 
 ## `crypto/` es público, `internal/` no
 
@@ -41,20 +137,39 @@ Si no, va en `internal/`.**
 ## Capas
 
 ```
-cmd/agora-api      cmd/agorakit
-      │                 │
-      ├─── internal/    │        configuración, HTTP, almacenamiento, cliente FARO
-      │                 │
-      └────── crypto/ ──┘        grupo, ElGamal, ZKP, umbral
+cmd/agora-api    cmd/agorakit    cmd/agora-urna    web/
+      │                │                │            │
+      ├──── internal/ ─┤                │            │   configuración, HTTP, almacenamiento,
+      │                │                │            │   cliente FARO, habilitación, ceremonia
+      │                │                │            │
+      └─────────── crypto/ ─────────────┴── (wasm) ──┘   grupo, ElGamal, ZKP, umbral,
+                                                         papeleta, cómputo
 ```
 
 Las capas superiores dependen de las inferiores y nunca al revés. `crypto/` no importa
-nada de `internal/` y no hace E/S: no abre sockets, no lee archivos y no registra logs.
-Eso lo hace testeable de forma determinista y auditable sin leer el resto del sistema.
+nada de `internal/`.
+
+### Regla de `crypto/`: sin E/S y portable
+
+`crypto/` **no hace E/S**: no abre sockets, no lee ni escribe archivos, no lee variables de
+entorno ni el reloj, y no registra logs. La aleatoriedad entra como un `io.Reader`
+recibido por parámetro. Eso lo hace testeable de forma determinista y auditable sin leer
+el resto del sistema.
+
+Además, **todo `crypto/` tiene que compilar** en los dos destinos fuera del servidor:
+
+```console
+$ GOOS=js GOARCH=wasm go build ./crypto/...                     # navegador
+$ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./crypto/...   # urna
+```
+
+Ningún cambio en `crypto/` puede romper esa compilación. Un paquete que necesite cgo,
+syscalls o E/S no va en `crypto/`.
 
 ## Convenciones
 
-Heredadas de ÁBACO, para que los tres repositorios se lean como un solo proyecto:
+Las mismas en todos los repositorios de la plataforma, para que se lean como un solo
+proyecto:
 
 - **Comentarios de código en inglés**, siempre. La documentación de usuario (README,
   `docs/`) en español.
@@ -63,14 +178,13 @@ Heredadas de ÁBACO, para que los tres repositorios se lean como un solo proyect
 - `fmt.Errorf` con prefijo `paquete: ` en minúscula y envoltura con `%w`. Sin errores
   centinela ni tipos de error propios, salvo donde una capa superior necesite distinguir
   casos (y entonces se documenta por qué).
-- Constructores `New<Tipo>`. Interfaces solo donde se ganan el lugar.
+- Constructores `New<Tipo>`. Interfaces solo donde se ganan el lugar: las de las
+  decisiones 2, 3, 4 y 7 se lo ganan porque tienen más de una implementación prevista.
 - Tests en el mismo paquete, solo con la biblioteca estándar, sin testify. Bucles
   exhaustivos sobre entradas chicas antes que tablas de casos. Vectores conocidos inline.
 - `panic` reservado para invariantes documentadamente inalcanzables.
-
-Dos divergencias deliberadas respecto de ÁBACO, porque aquí hay servicios de red y allá
-una CLI: se usa `context.Context` en todo camino de E/S, y logging estructurado con
-`log/slog`.
+- Fuera de `crypto/`: `context.Context` en todo camino de E/S, y logging estructurado con
+  `log/slog`.
 
 ## Dependencias
 
@@ -79,21 +193,85 @@ intencional. La superficie de dependencias de un sistema de votación forma part
 modelo de amenazas, y cada módulo agregado es código que hay que confiar o auditar. Antes
 de agregar uno, la pregunta es si la biblioteca estándar alcanza.
 
-Cuando llegue la integración con FARO se sumará `github.com/transparency-dev/tessera` como
-cliente de lectura, que arrastra un grafo grande; conviene aislarlo detrás de
-`internal/faro` para que el núcleo criptográfico siga siendo verificable por sí solo.
+Las dependencias que se prevén se aíslan donde se usan, para que el núcleo criptográfico
+siga siendo verificable por sí solo:
+
+- `github.com/transparency-dev/tessera`, como cliente de lectura del log, detrás de
+  `internal/faro`.
+- El driver de PostgreSQL, detrás de `internal/storage`.
+- Fyne y las bibliotecas de TPM y periféricos, solo en `cmd/agora-urna` y sus paquetes.
 
 ## Qué falta
 
-En orden aproximado de trabajo, siguiendo el cronograma de la tesis:
+Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 
-1. `crypto/ballot` — la papeleta como unidad: codificar una selección, cifrarla, probarla,
-   verificarla y serializarla. La serialización define la entrada del log, así que es
-   consenso: dos implementaciones que no coincidan no coinciden sobre qué se votó.
-2. `crypto/tally` — agregación homomórfica en streaming y lectura del exponente por
-   baby-step/giant-step.
-3. `internal/election` — manifiesto público de la elección y ceremonia de trustees.
-4. `internal/token` — tokens de un solo uso, desvinculados de la identidad del votante.
-5. `internal/faro` — cliente del log, verificando checkpoints y pruebas de inclusión.
-6. `internal/storage` — padrón y estado de tokens en PostgreSQL.
-7. `internal/httpapi` — emisión de voto y consulta de elección.
+**Fase 1. Papeleta y cómputo** (07/12–20/12)
+
+1. Papeleta como unidad: codificar una selección, cifrarla, probarla con el `election_id`
+   dentro del desafío Fiat-Shamir, verificarla y serializarla de forma canónica, con
+   vectores de prueba (`crypto/ballot`). La serialización define la entrada del log, así
+   que es consenso.
+2. Agregación homomórfica en streaming y lectura del conteo por baby-step/giant-step
+   (`crypto/tally`).
+3. Prueba de Chaum-Pedersen para cada descifrado parcial, verificada antes de combinar
+   (`crypto/threshold`).
+4. CI que verifica que `crypto/` compila a WebAssembly y para la urna, y que no hace E/S
+   (`.github/workflows`).
+
+**Fase 2. Elección, habilitación y claves** (21/12–10/01)
+
+1. Manifiesto canónico con canales, mesas y urnas, congelamiento y `election_id`
+   (`internal/election`).
+2. Interfaz de habilitación e implementación Lite: token con emisión, reemisión y consumo
+   único (`internal/eligibility`, `internal/token`).
+3. Interfaz de ceremonia e implementación Lite: dealer con reparto verificado
+   (`internal/ceremony`, expuesta en `cmd/agorakit`).
+4. Padrón, tokens y outbox en PostgreSQL (`internal/storage`).
+
+**Fase 3. Emisión y registro** (11/01–31/01)
+
+1. Canal remoto: aceptación atómica + outbox (`internal/httpapi`).
+2. Ingreso de lotes de urna: verificación de firma, cadena de hashes y diarios espejo, con
+   lotes de prueba generados por software (`internal/httpapi`, `internal/batch`).
+3. Cliente de FARO con verificación de checkpoints e inclusión, y acuse pendiente
+   (`internal/faro`).
+
+**Fase 4. Cierre, escrutinio y auditoría** (01/02–14/02)
+
+1. Cierre coordinado, conciliación entre aceptados y publicados, parciales por umbral con
+   pruebas y publicación de la evidencia (`internal/election`, `cmd/agorakit`).
+
+**Fase 5. Web de administración y de votantes** (15/02–07/03)
+
+1. Panel de administración y cliente del votante con cifrado local en WebAssembly
+   (`web/`, cargando `crypto/` compilado a wasm).
+
+**Fase 6. Endurecimiento y release v1.0 (Lite)** (08/03–21/03)
+
+1. Test E2E en CI, revisión de seguridad, piloto con una organización real, promoción a
+   `main` y tag `v1.0.0`.
+
+**Fase 7. Pro (v1.1)** (29/03–02/05)
+
+1. DKG de Pedersen como segunda implementación de la ceremonia (`internal/ceremony`,
+   apoyado en `crypto/threshold`).
+2. Credenciales institucionales como segunda implementación de la habilitación
+   (`internal/eligibility`).
+3. Uso del modo Diferido de FARO.
+
+**Fase 8. Urna (v1.2)** (03/05–13/06)
+
+1. Alta y provisión de la urna contra el servidor: registro de la urna y su clave de
+   firma, y descarga del manifiesto y de la clave pública (`internal/httpapi`).
+2. Aplicación de la urna (Go + Fyne): papeleta con el mismo `crypto/`, diario encadenado
+   en dos discos, habilitación con tarjeta, comprobante VVPAT, y firma y entrega del lote
+   con TLS mutuo. TPM, lector e impresora simulados (`cmd/agora-urna`).
+3. Mesas, urnas y seguimiento de lotes recibidos en el panel de administración (`web/`).
+4. Elección mixta (remota + presencial) de punta a punta en agora-test.
+
+Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
+puede ajustarlos si lo justifica, actualizando este documento.
+
+El trabajo de FARO de cada fase (`faro-verify`, autenticación de escritura, modo
+Restringido, testigos, modo Diferido, verificación en el navegador) se sigue en su propio
+repositorio.
