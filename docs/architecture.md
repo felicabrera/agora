@@ -79,7 +79,8 @@ lote de urna  ─┘
 ```
 
 La API tiene desde el principio un punto de ingreso de lotes que verifica la firma del
-lote, la cadena de hashes del diario y que los dos diarios de la urna coincidan. En
+lote, la cadena de hashes del diario, que los dos diarios de la urna coincidan y que los
+votantes habilitados en el lote pertenezcan a la mesa de esa urna (decisión 3). En
 Lite se ejercita con lotes de prueba generados por software.
 
 ### 3. Habilitación del votante como interfaz
@@ -88,6 +89,25 @@ Token de un solo uso (Lite), credencial institucional (Pro) y tarjeta con chip v
 sin red (Urna) implementan la misma interfaz de elegibilidad y consumo único. El resto
 del sistema pregunta "¿puede votar?" y "marcar como consumido", sin saber cuál de las
 tres hay detrás.
+
+**Un votante, un canal.** En una elección mixta el padrón asigna cada votante a un solo
+canal: remoto, o una mesa presencial concreta. La asignación forma parte del manifiesto
+congelado (decisión 6), así que no cambia durante la jornada. Cada implementación de la
+interfaz solo habilita a los votantes de su canal:
+
+- El servidor emite tokens y acepta credenciales solo para votantes asignados al canal
+  remoto. Un votante asignado a una mesa no puede votar remoto.
+- La urna recibe en la provisión solo el padrón de su mesa y verifica la tarjeta contra
+  esa lista sin red. Un votante asignado al canal remoto o a otra mesa es rechazado en la
+  urna, antes de votar.
+- Al ingresar el lote, el servidor rechaza el lote si registra el consumo de un votante
+  que no está asignado a la mesa de esa urna.
+
+Como los conjuntos de votantes de cada canal son disjuntos, el consumo único dentro de
+cada canal alcanza para que nadie vote dos veces, también mientras la urna está sin red y
+antes de que llegue su lote. No hay que reconciliar votos entre canales ni elegir cuál
+descartar. El cambio de canal de un votante solo es posible antes de congelar el
+manifiesto.
 
 ### 4. Ceremonia de claves como interfaz
 
@@ -104,7 +124,8 @@ cierre.
 ### 6. Manifiesto con canales
 
 El manifiesto de la elección (`internal/election`) declara los canales habilitados
-(remoto, presencial), las mesas y las urnas habilitadas, y sus claves de firma. Se
+(remoto, presencial), las mesas y las urnas habilitadas, sus claves de firma y la
+asignación de cada votante del padrón a un único canal o mesa (decisión 3). Se
 congela antes de abrir la elección y de él se deriva el `election_id`. Un lote de urna
 solo se acepta si la urna y su clave están en el manifiesto congelado.
 
