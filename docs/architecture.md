@@ -114,9 +114,9 @@ jornada. Cada implementación de la interfaz solo habilita a las bancas de su ca
 - El servidor emite tokens y acepta credenciales solo para bancas asignadas al canal
   remoto. Una banca asignada a una mesa no puede votar remoto.
 - La urna recibe en la provisión solo el padrón por banca de sus mesas (una urna de
-  reserva lo recibe recién al reemplazar, decisión 7) y verifica la tarjeta contra esa
-  lista sin red. Una banca asignada al canal remoto o a otra mesa es
-  rechazada en la urna, antes de votar.
+  reserva lo recibe recién al reemplazar, en el medio de traspaso, decisión 7) y verifica
+  la tarjeta contra esa lista sin red. Una banca asignada al canal remoto o a otra mesa
+  es rechazada en la urna, antes de votar.
 - Al ingresar el lote, el servidor rechaza el lote si registra el consumo de una banca
   que no está asignada a la mesa de esa urna.
 
@@ -211,11 +211,11 @@ La urna habla con los servidores solo por dos operaciones:
 2. **Entrega del lote**, al cierre, firmado y por TLS mutuo.
 
 Una urna de reserva se aprovisiona igual que las demás (registro, manifiesto y clave
-pública) pero sin padrón. Al reemplazar, recibe el padrón por banca de la mesa junto con
-el diario sellado de la urna anterior y, antes de habilitar a nadie, verifica que coincida
-con la huella del padrón de esa mesa en el manifiesto congelado; si no coincide, no se
-habilita y se aplica la contingencia. Así ninguna urna guarda padrones de mesas que no
-atiende.
+pública) pero sin padrón. Al reemplazar, recibe en el medio de traspaso el padrón por
+banca de la mesa junto con el diario sellado de la urna anterior y, antes de habilitar a
+nadie, verifica que coincida con la huella del padrón de esa mesa en el manifiesto
+congelado; si no coincide, no se habilita y se aplica la contingencia. Así ninguna urna
+guarda padrones de mesas que no atiende.
 
 El traspaso entre urnas usa un **medio de traspaso** declarado en el manifiesto por su
 identificador. Es el único medio extraíble que la urna acepta, y solo en modo reemplazo.
