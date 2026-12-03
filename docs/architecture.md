@@ -4,7 +4,7 @@ Este documento describe cómo está organizado el repositorio y por qué, para q
 próximas piezas se agreguen en el lugar correcto. No describe el protocolo completo: eso
 está en el documento de tesis.
 
-Registra además el alcance del proyecto (planes Lite, Pro y Urna) y las siete decisiones
+Registra además el alcance del proyecto (planes Lite, Pro y Urna) y las nueve decisiones
 de arquitectura de la hoja de ruta. La aprobación de este documento por el equipo en
 `development` es la aprobación conjunta de la fase 0: a partir de ahí, un cambio de alcance
 o de una de esas decisiones se hace modificando este archivo en un PR con review.
@@ -18,9 +18,9 @@ los tres planes se enchufen sin rehacerla.
 
 | Plan | Qué es | Qué suma | Release |
 |---|---|---|---|
-| **Lite** | Elección remota desde el dispositivo del votante | Tokens de un solo uso, ceremonia de claves con dealer (n=5, t=3), FARO Público o Restringido | v1.0 — 21/03/2027 |
-| **Pro** | Lite para instituciones | Credenciales institucionales, modo Diferido de FARO, generación de claves sin dealer (DKG de Pedersen) | v1.1 — 02/05/2027 |
-| **Urna** | Votación presencial | Urna como cliente *plug and play* de los servidores: se registra, descarga la elección, vota sin red durante la jornada y al cierre entrega su lote firmado | v1.2 — 13/06/2027 |
+| **Lite** | Elección remota desde el dispositivo del votante | Tokens de un solo uso, ceremonia de claves con dealer (n=5, t=3), FARO Público o Restringido | v1.0 (21/03/2027) |
+| **Pro** | Lite para instituciones | Credenciales institucionales, modo Diferido de FARO, generación de claves sin dealer (DKG de Pedersen) | v1.1 (02/05/2027) |
+| **Urna** | Votación presencial | Urna como cliente *plug and play* de los servidores: se registra, descarga la elección, vota sin red durante la jornada y al cierre entrega su lote firmado | v1.2 (13/06/2027) |
 
 Lite se construye primero; Pro y Urna son segundas implementaciones de interfaces que ya
 existen en Lite, no ramas aparte del código.
@@ -53,7 +53,7 @@ permite que FARO sea auditado por separado.
 
 ## Decisiones de arquitectura
 
-Las siete decisiones que hacen que Lite, Pro y Urna sean una sola plataforma. Están
+Las nueve decisiones que hacen que Lite, Pro y Urna sean una sola plataforma. Están
 aprobadas en la fase 0 y valen desde la fase 1.
 
 ### 1. Una sola papeleta
@@ -80,33 +80,44 @@ lote de urna  ─┘
 
 La API tiene desde el principio un punto de ingreso de lotes que verifica la firma del
 lote, la cadena de hashes del diario, que los dos diarios de la urna coincidan y que los
-votantes habilitados en el lote pertenezcan a la mesa de esa urna (decisión 3). En
-Lite se ejercita con lotes de prueba generados por software.
+bancas consumidas en el lote pertenezcan a la mesa de esa urna (decisión 3). También
+verifica que cada voto del lote pertenezca a una sesión declarada en el manifiesto para
+esa mesa (canal, mesa, inicio y fin de sesión, decisión 6). Si un voto cae fuera de toda
+sesión declarada, el lote se rechaza. En Lite se ejercita con lotes de prueba generados
+por software.
 
 ### 3. Habilitación del votante como interfaz
 
 Token de un solo uso (Lite), credencial institucional (Pro) y tarjeta con chip verificada
 sin red (Urna) implementan la misma interfaz de elegibilidad y consumo único. El resto
-del sistema pregunta "¿puede votar?" y "marcar como consumido", sin saber cuál de las
+del sistema pregunta "¿puede votar?" y "marcar como consumida", sin saber cuál de las
 tres hay detrás.
 
-**Un votante, un canal.** En una elección mixta el padrón asigna cada votante a un solo
-canal: remoto, o una mesa presencial concreta. La asignación se fija en el padrón antes
-de congelar el manifiesto, que publica su huella (decisión 6), así que no cambia durante
-la jornada. Cada implementación de la interfaz solo habilita a los votantes de su canal:
+**Consumo por banca.** Lo que se consume no es el votante sino la banca. Cada banca tiene
+en el padrón un titular y uno o más suplentes, y se consume una sola vez, vote el titular
+o un suplente. Si un suplente reemplaza al titular, el administrador registra el
+reemplazo antes de la votación, y el reemplazo queda en el registro auditable de la
+elección. Durante la votación no hay reemplazos: la banca ya consumida no se habilita de
+nuevo para nadie.
 
-- El servidor emite tokens y acepta credenciales solo para votantes asignados al canal
-  remoto. Un votante asignado a una mesa no puede votar remoto.
-- La urna recibe en la provisión solo el padrón de su mesa y verifica la tarjeta contra
-  esa lista sin red. Un votante asignado al canal remoto o a otra mesa es rechazado en la
-  urna, antes de votar.
-- Al ingresar el lote, el servidor rechaza el lote si registra el consumo de un votante
-  que no está asignado a la mesa de esa urna.
+**Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
+canal: remoto, o una mesa presencial concreta. Titular y suplentes de una banca votan por
+el mismo canal. La asignación se fija en el padrón antes de congelar el manifiesto, que
+publica su huella (decisión 6), así que no cambia durante la jornada. Cada
+implementación de la interfaz solo habilita a las bancas de su canal:
 
-Como los conjuntos de votantes de cada canal son disjuntos, el consumo único dentro de
-cada canal alcanza para que nadie vote dos veces, también mientras la urna está sin red y
-antes de que llegue su lote. No hay que reconciliar votos entre canales ni elegir cuál
-descartar. El cambio de canal de un votante solo es posible antes de congelar el
+- El servidor emite tokens y acepta credenciales solo para bancas asignadas al canal
+  remoto. Una banca asignada a una mesa no puede votar remoto.
+- La urna recibe en la provisión solo el padrón por banca de sus mesas y verifica la
+  tarjeta contra esa lista sin red. Una banca asignada al canal remoto o a otra mesa es
+  rechazada en la urna, antes de votar.
+- Al ingresar el lote, el servidor rechaza el lote si registra el consumo de una banca
+  que no está asignada a la mesa de esa urna.
+
+Como los conjuntos de bancas de cada canal son disjuntos, el consumo único dentro de cada
+canal alcanza para que ninguna banca vote dos veces, también mientras la urna está sin red
+y antes de que llegue su lote. No hay que reconciliar votos entre canales ni elegir cuál
+descartar. El cambio de canal de una banca solo es posible antes de congelar el
 manifiesto.
 
 ### 4. Ceremonia de claves como interfaz
@@ -121,14 +132,28 @@ descifrado por umbral de `crypto/threshold`. El escrutinio no distingue cómo se
 variantes del código. El modo Diferido también lo usa la urna, que publica después del
 cierre.
 
-### 6. Manifiesto con canales
+### 6. Manifiesto con canales y sesiones
 
 El manifiesto de la elección (`internal/election`) declara los canales habilitados
-(remoto, presencial), las mesas y las urnas habilitadas, sus claves de firma y, por
-cada canal y mesa, la huella de su porción del padrón y la cantidad de habilitados. El
-manifiesto es público, así que no contiene el padrón nominal: solo compromete la
-asignación de cada votante a un único canal o mesa (decisión 3) sin exponerla. Se
-congela antes de abrir la elección y de él se deriva el `election_id`. Un lote de urna
+(remoto, presencial), las mesas y las urnas habilitadas, y sus claves de firma. Además
+declara cuándo y dónde se puede votar:
+
+- **Canal remoto** (web y móvil): un único período continuo de votación, con inicio y
+  fin, sin ventanas.
+- **Mesas presenciales de ÁGORA Urna**: una o varias sesiones, cada una con inicio y fin.
+- **Urna itinerante**: un recorrido, es decir, una lista ordenada de paradas, cada una
+  con su lugar y su sesión. Es una función de ÁGORA Urna, no un producto aparte.
+
+El padrón se publica por banca (titular y suplentes, decisión 3), pero el manifiesto es
+público, así que no contiene el padrón nominal: por cada canal y mesa publica solo la
+huella de su porción del padrón y la cantidad de bancas habilitadas. Así compromete la
+asignación de cada banca a un único canal o mesa sin exponerla.
+
+El manifiesto lleva también un **indicador de simulacro**. Una elección marcada como
+simulacro usa exactamente el mismo flujo, pero sus resultados nunca se mezclan con los de
+una elección real.
+
+Se congela antes de abrir la elección y de él se deriva el `election_id`. Un lote de urna
 solo se acepta si la urna y su clave están en el manifiesto congelado.
 
 ### 7. Urna enchufable y hardware detrás de interfaces
@@ -136,18 +161,40 @@ solo se acepta si la urna y su clave están en el manifiesto congelado.
 La urna habla con los servidores solo por dos operaciones:
 
 1. **Alta y provisión**, antes de la jornada: registro de la urna y su clave de firma, y
-   descarga del manifiesto y de la clave pública de la elección.
+   descarga del manifiesto, de la clave pública de la elección, del padrón por banca de
+   sus mesas y de sus sesiones, o de su recorrido si es itinerante (decisión 6).
 2. **Entrega del lote**, al cierre, firmado y por TLS mutuo.
 
 El TPM, el lector de tarjeta y la impresora (VVPAT) están detrás de interfaces con
 implementaciones simuladas, así que todo se desarrolla y se prueba sin el hardware. La
 aplicación va en `cmd/agora-urna`; la web, en `web/`.
 
+### 8. Facilidad de uso como requisito de entrada
+
+El votante entra con un enlace de un solo uso que recibe por WhatsApp, SMS o correo, y
+confirma con un código enviado al teléfono que figura en el padrón. No instala nada ni
+crea una cuenta. Antes de la elección se ofrece un simulacro (decisión 6) para que
+practique.
+
+La interfaz cumple WCAG 2.2 nivel AA y se prueba con socios reales antes de cada elección
+piloto.
+
+Motivo: en la validación con sindicatos (FUECYS) la barrera principal no es la seguridad
+sino la facilidad de uso.
+
+### 9. Métricas de participación
+
+Durante la elección, el administrador ve la participación agregada por hora y por mesa o
+canal, y puede programar recordatorios para quienes todavía no votaron.
+
+Cualquier celda con menos de 5 votantes se suprime, para que no se pueda inferir quién
+votó. Las métricas nunca exponen el contenido del voto ni el orden de emisión.
+
 ## `crypto/` es público, `internal/` no
 
 `crypto/` es la superficie auditable. Es de lectura pública (source-available, solo
 auditoría) porque el argumento del proyecto es que un tercero pueda verificar un escrutinio
-sin ejecutar nuestro servidor — no porque esté licenciado para que terceros lo importen o
+sin ejecutar nuestro servidor, no porque esté licenciado para que terceros lo importen o
 reutilicen. Todo lo que se agregue ahí es, en la práctica, una promesa de estabilidad de
 API.
 
@@ -228,7 +275,7 @@ siga siendo verificable por sí solo:
 
 Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 
-**Fase 1. Papeleta y cómputo** (07/12–20/12)
+**Fase 1. Papeleta y cómputo** (07/12 al 20/12)
 
 1. Papeleta como unidad: codificar una selección, cifrarla, probarla con el `election_id`
    dentro del desafío Fiat-Shamir, verificarla y serializarla de forma canónica, con
@@ -241,9 +288,10 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 4. CI que verifica que `crypto/` compila a WebAssembly y para la urna, y que no hace E/S
    (`.github/workflows`).
 
-**Fase 2. Elección, habilitación y claves** (21/12–10/01)
+**Fase 2. Elección, habilitación y claves** (21/12 al 10/01)
 
-1. Manifiesto canónico con canales, mesas y urnas, congelamiento y `election_id`
+1. Manifiesto canónico con canales, mesas y urnas, sesiones por canal y mesa, recorridos
+   itinerantes, padrón por banca, indicador de simulacro, congelamiento y `election_id`
    (`internal/election`).
 2. Interfaz de habilitación e implementación Lite: token con emisión, reemisión y consumo
    único (`internal/eligibility`, `internal/token`).
@@ -251,30 +299,36 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    (`internal/ceremony`, expuesta en `cmd/agorakit`).
 4. Padrón, tokens y outbox en PostgreSQL (`internal/storage`).
 
-**Fase 3. Emisión y registro** (11/01–31/01)
+**Fase 3. Emisión y registro** (11/01 al 31/01)
 
 1. Canal remoto: aceptación atómica + outbox (`internal/httpapi`).
-2. Ingreso de lotes de urna: verificación de firma, cadena de hashes y diarios espejo, con
+2. Consumo por banca, con registro auditable del reemplazo de titular por suplente
+   (`internal/eligibility`, `internal/storage`).
+3. Ingreso de lotes de urna: verificación de firma, cadena de hashes y diarios espejo, con
    lotes de prueba generados por software (`internal/httpapi`, `internal/batch`).
-3. Cliente de FARO con verificación de checkpoints e inclusión, y acuse pendiente
+4. Cliente de FARO con verificación de checkpoints e inclusión, y acuse pendiente
    (`internal/faro`).
 
-**Fase 4. Cierre, escrutinio y auditoría** (01/02–14/02)
+**Fase 4. Cierre, escrutinio y auditoría** (01/02 al 14/02)
 
 1. Cierre coordinado, conciliación entre aceptados y publicados, parciales por umbral con
    pruebas y publicación de la evidencia (`internal/election`, `cmd/agorakit`).
 
-**Fase 5. Web de administración y de votantes** (15/02–07/03)
+**Fase 5. Web de administración y de votantes** (15/02 al 07/03)
 
 1. Panel de administración y cliente del votante con cifrado local en WebAssembly
    (`web/`, cargando `crypto/` compilado a wasm).
+2. Acceso por enlace de un solo uso más código al teléfono, simulacro y pruebas de
+   accesibilidad WCAG 2.2 AA (`web/`, `internal/httpapi`).
 
-**Fase 6. Endurecimiento y release v1.0 (Lite)** (08/03–21/03)
+**Fase 6. Endurecimiento y release v1.0 (Lite)** (08/03 al 21/03)
 
 1. Test E2E en CI, revisión de seguridad, piloto con una organización real, promoción a
    `main` y tag `v1.0.0`.
+2. La ingesta de lotes verifica las sesiones declaradas; urna itinerante con recorrido
+   (`internal/batch`, `internal/election`).
 
-**Fase 7. Pro (v1.1)** (29/03–02/05)
+**Fase 7. Pro (v1.1)** (29/03 al 02/05)
 
 1. DKG de Pedersen como segunda implementación de la ceremonia (`internal/ceremony`,
    apoyado en `crypto/threshold`).
@@ -282,7 +336,7 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    (`internal/eligibility`).
 3. Uso del modo Diferido de FARO.
 
-**Fase 8. Urna (v1.2)** (03/05–13/06)
+**Fase 8. Urna (v1.2)** (03/05 al 13/06)
 
 1. Alta y provisión de la urna contra el servidor: registro de la urna y su clave de
    firma, y descarga del manifiesto y de la clave pública (`internal/httpapi`).
@@ -291,6 +345,8 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    con TLS mutuo. TPM, lector e impresora simulados (`cmd/agora-urna`).
 3. Mesas, urnas y seguimiento de lotes recibidos en el panel de administración (`web/`).
 4. Elección mixta (remota + presencial) de punta a punta en agora-test.
+5. Métricas de participación con supresión de celdas menores a 5 y recordatorios
+   (`internal/httpapi`, `web/`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
 puede ajustarlos si lo justifica, actualizando este documento.
