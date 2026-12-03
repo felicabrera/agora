@@ -85,7 +85,8 @@ verifica que cada voto del lote pertenezca a una sesión declarada en el manifie
 esa mesa (canal, mesa, inicio y fin de sesión, decisión 6). Si un voto cae fuera de toda
 sesión declarada, el lote se rechaza. El lote de una urna de reserva se acepta con las
 reglas de la decisión 3, y si el lote de la urna que reemplazó todavía no llegó, queda en
-espera en lugar de rechazarse. En Lite se ejercita con lotes de prueba generados por
+espera en lugar de rechazarse. La espera termina al cierre de la elección: si el lote
+original no llegó, se usa la copia del diario que trae la urna de reserva (decisión 3). En Lite se ejercita con lotes de prueba generados por
 software.
 
 ### 3. Habilitación del votante como interfaz
@@ -139,6 +140,16 @@ ingesta acepta el lote de una urna de reserva solo si está declarada en el mani
 se usó en otra mesa, su diario empieza con el registro del reemplazo y el hash de cierre
 coincide con el lote de la urna anterior; si ese lote todavía no llegó, el de la reserva
 queda en espera, no se rechaza.
+
+El lote de la urna de reserva incluye la copia del diario sellado de la urna anterior,
+firmado con la clave de esa urna. El acta del reemplazo registra la cantidad de votos y el
+hash de cierre que muestra la urna de reserva al cargar ese diario, firmados por dos
+integrantes de la mesa. Si el lote original llega, debe coincidir con la copia. Si al
+cierre de la elección no llegó, la ingesta verifica la copia contra la clave de la urna
+anterior en el manifiesto y contra la cantidad y el hash del acta, y la usa en su lugar;
+ambas quedan publicadas. Si el original y la copia no coinciden, o la copia no valida, la
+mesa pasa a la comisión electoral, que resuelve con acta firmada por dos integrantes según
+su reglamento. El cierre de la elección no termina mientras haya una mesa sin resolver.
 
 Como los conjuntos de bancas de cada canal son disjuntos y cada mesa tiene una sola urna
 activa, el consumo único dentro de cada canal alcanza para que ninguna banca vote dos
@@ -356,6 +367,9 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    lotes de prueba generados por software (`internal/httpapi`, `internal/batch`).
 4. Cliente de FARO con verificación de checkpoints e inclusión, y acuse pendiente
    (`internal/faro`).
+5. Registro de las métricas de participación agregadas en el servidor (mesa, sesión, canal
+   y franja de una hora), con supresión de celdas y de complementos menores a 5, sin
+   vínculo con la papeleta (`internal/httpapi`, `internal/storage`).
 
 **Fase 4. Cierre, escrutinio y auditoría** (01/02 al 14/02)
 
@@ -368,6 +382,9 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    (`web/`, cargando `crypto/` compilado a wasm).
 2. Acceso por enlace de un solo uso más código al teléfono, simulacro y pruebas de
    accesibilidad WCAG 2.2 AA (`web/`, `internal/httpapi`).
+3. Panel de participación en vivo del canal remoto en la web de administración, y
+   recordatorios de "todavía no votaste" por el mismo servicio de notificaciones que envía
+   el enlace (`web/`, `internal/httpapi`).
 
 **Fase 6. Endurecimiento y release v1.0 (Lite)** (08/03 al 21/03)
 
@@ -393,8 +410,8 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    con TLS mutuo. TPM, lector e impresora simulados (`cmd/agora-urna`).
 3. Mesas, urnas y seguimiento de lotes recibidos en el panel de administración (`web/`).
 4. Elección mixta (remota + presencial) de punta a punta en agora-test.
-5. Métricas de participación con supresión de celdas y de complementos menores a 5 y
-   recordatorios (`internal/httpapi`, `web/`).
+5. Métricas de participación de las mesas de urna, que aparecen al cierre con su lote
+   (`internal/batch`, `web/`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
 puede ajustarlos si lo justifica, actualizando este documento.
