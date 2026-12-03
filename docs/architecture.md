@@ -448,6 +448,10 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 4. Elección mixta (remota + presencial) de punta a punta en agora-test.
 5. Métricas de participación de las mesas de urna, que aparecen al cierre con su lote
    (`internal/batch`, `web/`).
+6. Urnas de reserva: provisión sin padrón, medio de traspaso, carga de la cadena de
+   diarios, reglas de ingesta (espera, copia, cadena, doble uso de una reserva y original
+   que llega después del cierre) y flujo de la comisión electoral (`cmd/agora-urna`,
+   `internal/batch`, `internal/election`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
 puede ajustarlos si lo justifica, actualizando este documento.
