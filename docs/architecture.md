@@ -79,12 +79,14 @@ lote de urna  ─┘
 ```
 
 La API tiene desde el principio un punto de ingreso de lotes que verifica la firma del
-lote, la cadena de hashes del diario, que los dos diarios de la urna coincidan y que los
+lote, la cadena de hashes del diario, que los dos diarios de la urna coincidan y que las
 bancas consumidas en el lote pertenezcan a la mesa de esa urna (decisión 3). También
 verifica que cada voto del lote pertenezca a una sesión declarada en el manifiesto para
 esa mesa (canal, mesa, inicio y fin de sesión, decisión 6). Si un voto cae fuera de toda
-sesión declarada, el lote se rechaza. En Lite se ejercita con lotes de prueba generados
-por software.
+sesión declarada, el lote se rechaza. El lote de una urna de reserva se acepta con las
+reglas de la decisión 3, y si el lote de la urna que reemplazó todavía no llegó, queda en
+espera en lugar de rechazarse. En Lite se ejercita con lotes de prueba generados por
+software.
 
 ### 3. Habilitación del votante como interfaz
 
@@ -118,17 +120,30 @@ implementación de la interfaz solo habilita a las bancas de su canal:
 
 **Una urna por mesa.** Cada mesa tiene exactamente una urna asignada en el manifiesto.
 Para más capacidad se declaran más mesas, cada una con su parte del padrón. La ingesta
-rechaza un lote de una urna que no es la asignada a esa mesa. Si la urna falla durante la
+rechaza un lote de una urna que no es la asignada a esa mesa ni una urna de reserva que la
+reemplazó según las reglas siguientes. Si la urna falla durante la
 jornada, la mesa la cierra y sella su lote, registra en acta firmada por dos integrantes
 el cambio a una urna de reserva, y la nueva urna recibe el estado de consumo de bancas de
 la anterior antes de habilitar a nadie; nunca hay dos urnas activas a la vez en la misma
 mesa.
 
+Las urnas de reserva se declaran en el manifiesto, con sus claves, antes de congelarlo,
+como un conjunto de la elección que puede reemplazar a la urna de cualquier mesa; cada
+urna de reserva se usa en una sola mesa. Al reemplazar, la urna de reserva carga el diario
+sellado de la urna anterior y abre su propio diario con el registro del reemplazo: mesa,
+número de acta y hash de cierre del lote anterior. Si el diario de la urna anterior no se
+puede leer, no hay forma de saber qué bancas ya se consumieron y la mesa no continúa con
+urna: se aplica el procedimiento de contingencia del reglamento de la organización. La
+ingesta acepta el lote de una urna de reserva solo si está declarada en el manifiesto, no
+se usó en otra mesa, su diario empieza con el registro del reemplazo y el hash de cierre
+coincide con el lote de la urna anterior; si ese lote todavía no llegó, el de la reserva
+queda en espera, no se rechaza.
+
 Como los conjuntos de bancas de cada canal son disjuntos y cada mesa tiene una sola urna
 activa, el consumo único dentro de cada canal alcanza para que ninguna banca vote dos
-veces, también mientras la urna está sin red y antes de que llegue su lote. No hay que reconciliar votos entre canales ni elegir cuál
-descartar. El cambio de canal de una banca solo es posible antes de congelar el
-manifiesto.
+veces, también mientras la urna está sin red y antes de que llegue su lote. No hay que
+reconciliar votos entre canales ni elegir cuál descartar. El cambio de canal de una banca
+solo es posible antes de congelar el manifiesto.
 
 ### 4. Ceremonia de claves como interfaz
 
@@ -145,7 +160,8 @@ cierre.
 ### 6. Manifiesto con canales y sesiones
 
 El manifiesto de la elección (`internal/election`) declara los canales habilitados
-(remoto, presencial), las mesas y las urnas habilitadas, y sus claves de firma. Además
+(remoto, presencial), las mesas, la urna asignada a cada mesa y el conjunto de urnas de
+reserva de la elección, con sus claves de firma (decisión 3). Además
 declara cuándo y dónde se puede votar:
 
 - **Canal remoto** (web y móvil): un único período continuo de votación, con inicio y
@@ -164,7 +180,8 @@ simulacro usa exactamente el mismo flujo, pero sus resultados nunca se mezclan c
 una elección real.
 
 Se congela antes de abrir la elección y de él se deriva el `election_id`. Un lote de urna
-solo se acepta si la urna y su clave están en el manifiesto congelado.
+solo se acepta si la urna y su clave están en el manifiesto congelado, como urna asignada
+a la mesa o como urna de reserva.
 
 ### 7. Urna enchufable y hardware detrás de interfaces
 
