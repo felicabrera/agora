@@ -131,15 +131,16 @@ mesa.
 
 Las urnas de reserva se declaran en el manifiesto, con sus claves, antes de congelarlo,
 como un conjunto de la elección que puede reemplazar a la urna de cualquier mesa; cada
-urna de reserva se usa en una sola mesa. Al reemplazar, la urna de reserva carga el diario
-sellado de la urna anterior y abre su propio diario con el registro del reemplazo: mesa,
-número de acta y hash de cierre del lote anterior. Si el diario de la urna anterior no se
-puede leer, no hay forma de saber qué bancas ya se consumieron y la mesa no continúa con
-urna: se aplica el procedimiento de contingencia del reglamento de la organización. La
-ingesta acepta el lote de una urna de reserva solo si está declarada en el manifiesto, no
-se usó en otra mesa, su diario empieza con el registro del reemplazo y el hash de cierre
-coincide con el lote de la urna anterior; si ese lote todavía no llegó, el de la reserva
-queda en espera, no se rechaza.
+urna de reserva se usa en una sola mesa. Al reemplazar, la urna de reserva carga desde el
+medio de traspaso (decisión 7) el diario sellado de la urna anterior y abre su propio
+diario con el registro del reemplazo: mesa, número de acta y hash de cierre del lote
+anterior. Si la urna anterior no puede exportar su diario o la reserva no puede leerlo, no
+hay forma de saber qué bancas ya se consumieron y no hay reemplazo: la mesa sigue con el
+procedimiento de contingencia del reglamento de la organización y los discos de la urna
+anterior quedan en custodia. La ingesta acepta el lote de una urna de reserva solo si está
+declarada en el manifiesto, no se usó en otra mesa, su diario empieza con el registro del
+reemplazo y el hash de cierre coincide con el lote de la urna anterior; si ese lote
+todavía no llegó, el de la reserva queda en espera, no se rechaza.
 
 El lote de la urna de reserva incluye la copia del diario sellado de la urna anterior,
 firmado con la clave de esa urna. El diario sellado de una urna de reserva incluye las
@@ -178,8 +179,8 @@ cierre.
 
 El manifiesto de la elección (`internal/election`) declara los canales habilitados
 (remoto, presencial), las mesas, la urna asignada a cada mesa y el conjunto de urnas de
-reserva de la elección, con sus claves de firma (decisión 3). Además
-declara cuándo y dónde se puede votar:
+reserva de la elección, con sus claves de firma (decisión 3), y los identificadores de los
+medios de traspaso (decisión 7). Además declara cuándo y dónde se puede votar:
 
 - **Canal remoto** (web y móvil): un único período continuo de votación, con inicio y
   fin, sin ventanas.
@@ -215,6 +216,18 @@ el diario sellado de la urna anterior y, antes de habilitar a nadie, verifica qu
 con la huella del padrón de esa mesa en el manifiesto congelado; si no coincide, no se
 habilita y se aplica la contingencia. Así ninguna urna guarda padrones de mesas que no
 atiende.
+
+El traspaso entre urnas usa un **medio de traspaso** declarado en el manifiesto por su
+identificador. Es el único medio extraíble que la urna acepta, y solo en modo reemplazo.
+La urna anterior escribe en él su diario sellado, con la cadena de copias que recibió, y
+el padrón por banca de la mesa, firmados con su clave y cifrados para las urnas de reserva
+declaradas en el manifiesto. Si la urna anterior no puede hacer esa exportación, no hay
+reemplazo: la mesa sigue con la contingencia del reglamento y los discos de esa urna
+quedan en custodia. El medio de traspaso es una excepción al bloqueo de almacenamiento USB
+de la Tabla 1 del documento de la urna y debe aprobarse en el documento de requerimientos
+air-gapped. Queda abierto si los votos de una urna que no pudo exportar se recuperan
+después: depende de si su disco tiene una clave de recuperación además del TPM, y lo
+decide el equipo con Stefano.
 
 El TPM, el lector de tarjeta y la impresora (VVPAT) están detrás de interfaces con
 implementaciones simuladas, así que todo se desarrolla y se prueba sin el hardware. La
