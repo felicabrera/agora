@@ -368,8 +368,8 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    con TLS mutuo. TPM, lector e impresora simulados (`cmd/agora-urna`).
 3. Mesas, urnas y seguimiento de lotes recibidos en el panel de administración (`web/`).
 4. Elección mixta (remota + presencial) de punta a punta en agora-test.
-5. Métricas de participación con supresión de celdas menores a 5 y recordatorios
-   (`internal/httpapi`, `web/`).
+5. Métricas de participación con supresión de celdas y de complementos menores a 5 y
+   recordatorios (`internal/httpapi`, `web/`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
 puede ajustarlos si lo justifica, actualizando este documento.
