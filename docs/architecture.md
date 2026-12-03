@@ -95,10 +95,12 @@ tres hay detrás.
 
 **Consumo por banca.** Lo que se consume no es el votante sino la banca. Cada banca tiene
 en el padrón un titular y uno o más suplentes, y se consume una sola vez, vote el titular
-o un suplente. Si un suplente reemplaza al titular, el administrador registra el
-reemplazo antes de la votación, y el reemplazo queda en el registro auditable de la
-elección. Durante la votación no hay reemplazos: la banca ya consumida no se habilita de
-nuevo para nadie.
+o un suplente. El reemplazo de un titular por un suplente se registra antes de que vote
+el suplente y solo si el titular no votó. En el canal remoto lo registra el
+administrador; en una mesa de ÁGORA Urna lo registra la mesa durante la jornada, con un
+acta firmada por dos integrantes. En ambos casos el reemplazo queda en el registro
+auditable de la elección. Una banca ya consumida no se habilita de nuevo para nadie,
+aunque llegue el titular.
 
 **Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
 canal: remoto, o una mesa presencial concreta. Titular y suplentes de una banca votan por
