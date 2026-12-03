@@ -153,14 +153,15 @@ El lote de la urna de reserva incluye la copia del diario sellado de la urna ant
 firmado con la clave de esa urna. El diario sellado de una urna de reserva incluye las
 copias que ella recibió, así que cada reemplazo arrastra la cadena completa de diarios
 anteriores de la mesa, cada uno firmado por su urna. La ingesta verifica cada eslabón
-contra la clave de su urna en el manifiesto y contra la cantidad y el hash de su acta de
-reemplazo. El largo de la cadena está acotado por la cantidad de urnas de reserva
-declaradas, porque cada una se usa en una sola mesa. El acta del reemplazo registra la
-cantidad de votos y el hash de cierre que muestra la urna de reserva al cargar ese diario,
-firmados por dos integrantes de la mesa. Si el lote original llega, debe coincidir con la
-copia. Si al cierre de la elección no llegó, la ingesta verifica la copia contra la clave
-de la urna anterior en el manifiesto y contra la cantidad y el hash del acta, y la usa en
-su lugar; ambas quedan publicadas. Si el original y la copia no coinciden, o la copia no
+contra la clave de su urna en el manifiesto y contra las dos cantidades y el hash de su
+acta de reemplazo. El largo de la cadena está acotado por la cantidad de urnas de reserva
+declaradas, porque cada una se usa en una sola mesa. El acta del reemplazo, firmada por
+dos integrantes de la mesa, registra el hash de cierre y dos cantidades que muestra la
+urna de reserva al cargar ese diario: los votos del diario propio de la urna anterior y el
+total acumulado de la mesa. Si el lote original llega, debe coincidir con la copia. Si al
+cierre de la elección no llegó, la ingesta verifica la copia contra la clave de la urna
+anterior en el manifiesto y contra las dos cantidades y el hash del acta, y la usa en su
+lugar; ambas quedan publicadas. Si el original y la copia no coinciden, o la copia no
 valida, la mesa pasa a la comisión electoral, que resuelve con acta firmada por dos
 integrantes según su reglamento. El cierre de la elección no termina mientras haya una
 mesa sin resolver. Si el lote original llega después del cierre, se compara con la copia
