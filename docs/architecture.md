@@ -135,16 +135,19 @@ urna de reserva se usa en una sola mesa. Al activarse, la urna de reserva regist
 propio diario la mesa que atiende y rechaza un segundo reemplazo. Al reemplazar, la urna
 de reserva carga desde el medio de traspaso (decisión 7) el diario sellado de la urna
 anterior y abre su propio diario con el registro del reemplazo: mesa, número de acta y
-hash de cierre del lote anterior. Si la urna anterior no puede exportar su diario o la
-reserva no puede leerlo, no hay forma de saber qué bancas ya se consumieron y no hay
-reemplazo: la mesa sigue con el procedimiento de contingencia del reglamento de la
-organización y los discos de la urna anterior quedan en custodia. La ingesta acepta el
-lote de una urna de reserva solo si está declarada en el manifiesto, no se usó en otra
-mesa, su diario empieza con el registro del reemplazo y el hash de cierre coincide con el
-lote de la urna anterior; si ese lote todavía no llegó, el de la reserva queda en espera,
-no se rechaza. Dos lotes firmados por la misma urna de reserva para mesas distintas
-indican que su clave o el equipo están comprometidos: las dos mesas pasan a la comisión
-electoral; no gana el lote que llegó primero.
+hash de cierre del lote anterior. Si el reemplazo ocurre durante una sesión, la urna
+anterior escribe en su diario un registro de cierre por reemplazo, que no es un cierre de
+sesión; la urna de reserva continúa la misma sesión y el acta de la sesión suma todos los
+diarios de la cadena. Si la urna anterior no puede exportar su diario o la reserva no
+puede leerlo, no hay forma de saber qué bancas ya se consumieron y no hay reemplazo: la
+mesa sigue con el procedimiento de contingencia del reglamento de la organización y los
+discos de la urna anterior quedan en custodia. La ingesta acepta el lote de una urna de
+reserva solo si está declarada en el manifiesto, no se usó en otra mesa, su diario empieza
+con el registro del reemplazo y el hash de cierre coincide con el lote de la urna
+anterior; si ese lote todavía no llegó, el de la reserva queda en espera, no se rechaza.
+Dos lotes firmados por la misma urna de reserva para mesas distintas indican que su clave
+o el equipo están comprometidos: las dos mesas pasan a la comisión electoral; no gana el
+lote que llegó primero.
 
 El lote de la urna de reserva incluye la copia del diario sellado de la urna anterior,
 firmado con la clave de esa urna. El diario sellado de una urna de reserva incluye las
