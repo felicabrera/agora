@@ -142,7 +142,12 @@ coincide con el lote de la urna anterior; si ese lote todavía no llegó, el de 
 queda en espera, no se rechaza.
 
 El lote de la urna de reserva incluye la copia del diario sellado de la urna anterior,
-firmado con la clave de esa urna. El acta del reemplazo registra la cantidad de votos y el
+firmado con la clave de esa urna. El diario sellado de una urna de reserva incluye las
+copias que ella recibió, así que cada reemplazo arrastra la cadena completa de diarios
+anteriores de la mesa, cada uno firmado por su urna. La ingesta verifica cada eslabón
+contra la clave de su urna en el manifiesto y contra la cantidad y el hash de su acta de
+reemplazo. El largo de la cadena está acotado por la cantidad de urnas de reserva
+declaradas, porque cada una se usa en una sola mesa. El acta del reemplazo registra la cantidad de votos y el
 hash de cierre que muestra la urna de reserva al cargar ese diario, firmados por dos
 integrantes de la mesa. Si el lote original llega, debe coincidir con la copia. Si al
 cierre de la elección no llegó, la ingesta verifica la copia contra la clave de la urna
