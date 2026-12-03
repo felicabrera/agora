@@ -116,9 +116,17 @@ implementación de la interfaz solo habilita a las bancas de su canal:
 - Al ingresar el lote, el servidor rechaza el lote si registra el consumo de una banca
   que no está asignada a la mesa de esa urna.
 
-Como los conjuntos de bancas de cada canal son disjuntos, el consumo único dentro de cada
-canal alcanza para que ninguna banca vote dos veces, también mientras la urna está sin red
-y antes de que llegue su lote. No hay que reconciliar votos entre canales ni elegir cuál
+**Una urna por mesa.** Cada mesa tiene exactamente una urna asignada en el manifiesto.
+Para más capacidad se declaran más mesas, cada una con su parte del padrón. La ingesta
+rechaza un lote de una urna que no es la asignada a esa mesa. Si la urna falla durante la
+jornada, la mesa la cierra y sella su lote, registra en acta firmada por dos integrantes
+el cambio a una urna de reserva, y la nueva urna recibe el estado de consumo de bancas de
+la anterior antes de habilitar a nadie; nunca hay dos urnas activas a la vez en la misma
+mesa.
+
+Como los conjuntos de bancas de cada canal son disjuntos y cada mesa tiene una sola urna
+activa, el consumo único dentro de cada canal alcanza para que ninguna banca vote dos
+veces, también mientras la urna está sin red y antes de que llegue su lote. No hay que reconciliar votos entre canales ni elegir cuál
 descartar. El cambio de canal de una banca solo es posible antes de congelar el
 manifiesto.
 
@@ -189,8 +197,21 @@ sino la facilidad de uso.
 Durante la elección, el administrador ve la participación agregada por hora y por mesa o
 canal, y puede programar recordatorios para quienes todavía no votaron.
 
-Cualquier celda con menos de 5 votantes se suprime, para que no se pueda inferir quién
-votó. Las métricas nunca exponen el contenido del voto ni el orden de emisión.
+Las métricas en vivo y los recordatorios de "todavía no votaste" cubren solo el canal
+remoto. Las mesas de ÁGORA Urna aparecen en las métricas cuando llega su lote, al cierre
+de la urna (en una urna itinerante, al final del recorrido), con la misma supresión de
+celdas. La urna no transmite nada durante la jornada (decisión 7). Los avisos
+informativos de horario y lugar de las sesiones o paradas de una urna se pueden enviar a
+todo el padrón de esas mesas, porque salen del manifiesto y no del estado de consumo.
+
+Una celda de las métricas se suprime si tiene menos de 5 votantes o menos de 5
+habilitados que no votaron, para que no se pueda inferir quién votó ni quién no. Los
+totales y subtotales se muestran solo si no permiten despejar una celda suprimida por
+resta (supresión secundaria). En la práctica, una mesa o canal con menos de 10
+habilitados nunca muestra desglose durante la votación. Esta regla vale para las métricas
+en vivo; el total de votantes por mesa en el escrutinio se publica según el reglamento de
+cada organización, como en un acta en papel. Las métricas nunca exponen el contenido del
+voto ni el orden de emisión.
 
 ## `crypto/` es público, `internal/` no
 
