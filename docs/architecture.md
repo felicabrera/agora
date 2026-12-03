@@ -86,8 +86,8 @@ esa mesa (canal, mesa, inicio y fin de sesión, decisión 6). Si un voto cae fue
 sesión declarada, el lote se rechaza. El lote de una urna de reserva se acepta con las
 reglas de la decisión 3, y si el lote de la urna que reemplazó todavía no llegó, queda en
 espera en lugar de rechazarse. La espera termina al cierre de la elección: si el lote
-original no llegó, se usa la copia del diario que trae la urna de reserva (decisión 3). En Lite se ejercita con lotes de prueba generados por
-software.
+original no llegó, se usa la copia del diario que trae la urna de reserva (decisión 3). En
+Lite se ejercita con lotes de prueba generados por software.
 
 ### 3. Habilitación del votante como interfaz
 
