@@ -165,6 +165,12 @@ ya usada: si coincide, se archiva y se publica como evidencia; si no coincide, s
 como incidente y pasa a la comisión electoral según su reglamento, y el resultado no se
 reabre automáticamente.
 
+ÁGORA no mezcla los votos de la contingencia con los de la urna. Si después se recupera el
+lote de una urna que dejó a su mesa en contingencia, se ingesta y la comisión electoral
+recibe la lista de bancas consumidas en esa urna (quién votó, nunca qué votó) para
+compararla con el registro de la contingencia. Una banca que aparece en los dos se
+resuelve según el reglamento, como un doble voto en una elección en papel.
+
 Como los conjuntos de bancas de cada canal son disjuntos y cada mesa tiene una sola urna
 activa, el consumo único dentro de cada canal alcanza para que ninguna banca vote dos
 veces, también mientras la urna está sin red y antes de que llegue su lote. No hay que
