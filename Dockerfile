@@ -8,7 +8,11 @@
 # stamps module information; -trimpath keeps absolute build paths out of the
 # binary so the same source produces the same bytes on any machine.
 
-FROM golang:1.27-bookworm AS build
+# Pinned to the toolchain in go.mod, the one CI tests with, and by digest, for
+# the same reason third-party actions are pinned by commit SHA: a tag can be
+# repointed. Dependabot proposes digest and patch updates; a Go minor upgrade is
+# a decision made together with go.mod.
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
 WORKDIR /src
 
 # Copy the module graph first so dependency download is cached independently of
@@ -28,7 +32,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-X github.com/felicabrera/agora/internal/version.revision=${VCS_REVISION}" \
       -o /out/agora-api ./cmd/agora-api
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/agora-api /usr/local/bin/agora-api
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/agora-api"]

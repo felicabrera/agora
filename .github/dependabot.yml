@@ -59,5 +59,11 @@ updates:
     labels: ["dependencies", "docker"]
     cooldown:
       default-days: 7
+    # The golang build image follows the toolchain in go.mod, which CI tests.
+    # Moving to a new Go minor changes both together, so it is not left to an
+    # automatic bump of the Dockerfile alone.
+    ignore:
+      - dependency-name: "golang"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: "chore(deps)"
