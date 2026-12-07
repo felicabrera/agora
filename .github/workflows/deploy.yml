@@ -13,6 +13,12 @@ name: Deploy
 # Secrets are only ever read into env: at the step that needs them, never
 # interpolated straight into a run: script, so a secret value can't be
 # reinterpreted as shell syntax.
+#
+# The internal topology (edge host and apps host addresses, per-environment
+# ports) lives in secrets, not in this public repository: EDGE_HOST and
+# APPS_HOST are repo secrets, HOST_PORT is per environment. Secrets rather than
+# variables because Actions logs of a public repository are public too, and
+# only secrets are masked in them.
 on:
   push:
     branches: [development, main]
@@ -23,9 +29,6 @@ permissions:
 concurrency:
   group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
-
-env:
-  EDGE_HOST: 10.10.10.2
 
 jobs:
   deploy:
@@ -51,7 +54,7 @@ jobs:
           CONTAINER_NAME: ${{ secrets.CONTAINER_NAME }}
           HOST_PORT: ${{ secrets.HOST_PORT }}
           PROJECT_NAME: ${{ secrets.PROJECT_NAME }}
-          HOST_BIND: 10.10.10.20
+          HOST_BIND: ${{ secrets.APPS_HOST }}
           # The commit being built, linked into the binary and shown by /health.
           VCS_REVISION: ${{ github.sha }}
         run: |
@@ -63,18 +66,30 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_SSH_HOST_KEY: ${{ secrets.DEPLOY_SSH_HOST_KEY }}
           REF_NAME: ${{ github.ref_name }}
+          EDGE_HOST: ${{ secrets.EDGE_HOST }}
+          APPS_HOST: ${{ secrets.APPS_HOST }}
+          HOST_PORT: ${{ secrets.HOST_PORT }}
         run: |
           case "$REF_NAME" in
             main) domain="agora.felicabrera.com" ;;
             development) domain="agora-test.felicabrera.com" ;;
             *) echo "unexpected ref: $REF_NAME" >&2; exit 1 ;;
           esac
+          # The values are substituted into an nginx config, so check their
+          # shape first: an IPv4 address and a port, nothing else.
+          ipv4='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+          [[ $EDGE_HOST =~ $ipv4 && $APPS_HOST =~ $ipv4 ]] || { echo "EDGE_HOST or APPS_HOST is not an IPv4 address" >&2; exit 1; }
+          [[ $HOST_PORT =~ ^[0-9]{1,5}$ ]] || { echo "HOST_PORT is not a port" >&2; exit 1; }
+          vhost="$RUNNER_TEMP/$domain.conf"
+          sed -e "s/@DOMAIN@/$domain/g" -e "s/@UPSTREAM@/$APPS_HOST:$HOST_PORT/g" \
+            deploy/nginx/agora.conf.template > "$vhost"
+          if grep -q '@[A-Z]*@' "$vhost"; then echo "unfilled placeholder in the vhost" >&2; exit 1; fi
           key="$RUNNER_TEMP/edge_key"
           known="$RUNNER_TEMP/edge_known_hosts"
-          trap 'rm -f "$key" "$known"' EXIT
+          trap 'rm -f "$key" "$known" "$vhost"' EXIT
           (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" > "$key")
           printf '%s\n' "$DEPLOY_SSH_HOST_KEY" > "$known"
           ssh_opts=(-i "$key" -o UserKnownHostsFile="$known" -o BatchMode=yes -o IdentitiesOnly=yes)
-          scp "${ssh_opts[@]}" "deploy/nginx/$domain.conf" "agora-deploy@$EDGE_HOST:$domain.conf.new"
+          scp "${ssh_opts[@]}" "$vhost" "agora-deploy@$EDGE_HOST:$domain.conf.new"
           ssh "${ssh_opts[@]}" "agora-deploy@$EDGE_HOST" \
             "sudo -n /usr/local/sbin/agora-sync-nginx $domain; status=\$?; rm -f $domain.conf.new; exit \$status"

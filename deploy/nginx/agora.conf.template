@@ -1,16 +1,19 @@
-# AGORA API (main branch): agora.felicabrera.com
-# Proxies to the agora-api-prod container bound on 10.10.10.20:28080.
+# AGORA API vhost template, one for every environment: agora.felicabrera.com
+# (main) and agora-test.felicabrera.com (development).
 # TLS: felicabrera.com wildcard certificate.
 #
-# This file is the source of truth: the deploy workflow copies it to the
-# host, installs it at /etc/nginx/sites-available/agora.felicabrera.com.conf,
-# symlinks it into sites-enabled, runs `nginx -t`, and reloads nginx only when
-# that passes. Change the vhost here, not on the host.
+# The deploy workflow fills in @DOMAIN@ and @UPSTREAM@ (the apps host address
+# and the environment's port, both from secrets, so the internal topology is
+# not in this public repository), stages the result on the edge host, and
+# /usr/local/sbin/agora-sync-nginx installs it at
+# /etc/nginx/sites-available/<domain>.conf, symlinks it into sites-enabled,
+# runs `nginx -t`, and reloads nginx only when that passes. Change the vhost
+# here, not on the host.
 
 server {
     listen 80;
     listen [::]:80;
-    server_name agora.felicabrera.com;
+    server_name @DOMAIN@;
 
     return 301 https://$host$request_uri;
 }
@@ -18,7 +21,7 @@ server {
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name agora.felicabrera.com;
+    server_name @DOMAIN@;
 
     modsecurity on;
     modsecurity_rules_file /etc/nginx/modsec/main.conf;
@@ -40,7 +43,7 @@ server {
     # frontend exists, add a static/proxied location for / and keep /api/ as
     # the only path forwarded here.
     location /api/ {
-        proxy_pass         http://10.10.10.20:28080/;
+        proxy_pass         http://@UPSTREAM@/;
         proxy_http_version 1.1;
 
         proxy_set_header   Host              $host;
@@ -56,13 +59,13 @@ server {
     }
 
     location = /api/health {
-        proxy_pass       http://10.10.10.20:28080/health;
+        proxy_pass       http://@UPSTREAM@/health;
         access_log       off;
         proxy_set_header Host $host;
     }
 
     location / {
-        proxy_pass         http://10.10.10.20:28080;
+        proxy_pass         http://@UPSTREAM@;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;
         proxy_set_header   X-Real-IP         $remote_addr;
@@ -72,6 +75,6 @@ server {
 
     server_tokens off;
 
-    access_log /var/log/nginx/agora.felicabrera.com.access.log;
-    error_log  /var/log/nginx/agora.felicabrera.com.error.log warn;
+    access_log /var/log/nginx/@DOMAIN@.access.log;
+    error_log  /var/log/nginx/@DOMAIN@.error.log warn;
 }
