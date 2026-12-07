@@ -16,8 +16,17 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
+# The build has no .git (the deploy copies the source without it and
+# .dockerignore excludes it), so the toolchain cannot stamp the commit. The
+# deploy passes github.sha instead and it is linked into internal/version, which
+# discards anything that is not a full commit hash. Declared after the module
+# download so a new commit does not invalidate the dependency cache.
+ARG VCS_REVISION=""
+
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /out/agora-api ./cmd/agora-api
+RUN CGO_ENABLED=0 go build -trimpath \
+      -ldflags "-X github.com/felicabrera/agora/internal/version.revision=${VCS_REVISION}" \
+      -o /out/agora-api ./cmd/agora-api
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/agora-api /usr/local/bin/agora-api
