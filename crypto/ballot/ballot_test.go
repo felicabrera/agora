@@ -337,6 +337,7 @@ var (
 	elementNegative   = append([]byte{0x01}, make([]byte, 31)...)
 	offChoice1A       = headerSize
 	offChoice1C0      = headerSize + 2*fieldSize
+	offChoice2A       = headerSize + choiceSize
 	offChoice2B       = headerSize + choiceSize + fieldSize
 	offChoice2R1      = headerSize + choiceSize + 5*fieldSize
 	offSumS           = headerSize + 2*choiceSize + fieldSize
@@ -390,6 +391,8 @@ func TestDecodeRejects(t *testing.T) {
 		{"scalar equal to l", put(offChoice1C0, scalarL), ErrEncoding},
 		{"scalar all ones", put(offChoice2R1, elementAboveP), ErrEncoding},
 		{"sum proof scalar equal to l", put(offSumS, scalarL), ErrEncoding},
+		{"identity A in choice 1", put(offChoice1A, make([]byte, fieldSize)), ErrIdentity},
+		{"identity A in choice 2", put(offChoice2A, make([]byte, fieldSize)), ErrIdentity},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -425,6 +428,9 @@ func TestEncodeRejects(t *testing.T) {
 		{"no ciphertext", func(b *Ballot) { b.Choices[1].Ciphertext = nil }, ErrIncomplete},
 		{"ciphertext without B", func(b *Ballot) { b.Choices[0].Ciphertext = &elgamal.Ciphertext{A: b.Choices[0].Ciphertext.A} }, ErrIncomplete},
 		{"no proof", func(b *Ballot) { b.Choices[0].Proof = nil }, ErrIncomplete},
+		{"identity A", func(b *Ballot) {
+			b.Choices[1].Ciphertext = &elgamal.Ciphertext{A: pk.G.Identity(), B: b.Choices[1].Ciphertext.B}
+		}, ErrIdentity},
 		{"proof without r0", func(b *Ballot) { p := *b.Choices[1].Proof; p.R0 = nil; b.Choices[1].Proof = &p }, ErrIncomplete},
 	}
 	for _, tc := range cases {

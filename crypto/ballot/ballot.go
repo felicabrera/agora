@@ -37,7 +37,11 @@
 // input shorter or longer than 99 + 192*C bytes (including trailing bytes), a
 // version other than 0x01, C outside 1..340, group elements that are not a
 // canonical ristretto255 encoding, and scalars that are not canonical, that is,
-// greater than or equal to the group order.
+// greater than or equal to the group order. It also rejects a choice whose A is
+// the group identity: A = r*G is the identity only for r = 0, and then B = m*G
+// carries the vote in the clear, which a public log would keep forever. An
+// honest ballot has that A with probability about 2^-252, so the rule rejects
+// no real ballot. Encode refuses to produce such a ballot.
 //
 // Decode checks structure only. Whether the election_id is an open election,
 // whether C matches its manifest and whether the proofs verify are checks of the
@@ -100,6 +104,9 @@ var (
 	ErrLength = errors.New("ballot: wrong encoded length")
 	// ErrEncoding reports a group element or scalar that is not canonical.
 	ErrEncoding = errors.New("ballot: non-canonical encoding")
+	// ErrIdentity reports a ciphertext whose A is the group identity, which
+	// would publish the vote in the clear.
+	ErrIdentity = errors.New("ballot: ciphertext A is the identity")
 	// ErrIncomplete reports a Ballot with a missing ciphertext or proof.
 	ErrIncomplete = errors.New("ballot: incomplete ballot")
 )
@@ -130,7 +137,8 @@ func Size(c int) int {
 }
 
 // Encode returns the canonical encoding of b. It fails if b has a number of
-// choices outside MinChoices..MaxChoices or a missing ciphertext or proof.
+// choices outside MinChoices..MaxChoices, a missing ciphertext or proof, or a
+// ciphertext whose A is the group identity.
 func (b *Ballot) Encode() ([]byte, error) {
 	c := len(b.Choices)
 	if c < MinChoices || c > MaxChoices {
@@ -149,6 +157,9 @@ func (b *Ballot) Encode() ([]byte, error) {
 	for j, ch := range b.Choices {
 		if ch.Ciphertext == nil || ch.Ciphertext.A == nil || ch.Ciphertext.B == nil {
 			return nil, fmt.Errorf("%w: choice %d: missing ciphertext", ErrIncomplete, j+1)
+		}
+		if isIdentity(ch.Ciphertext.A) {
+			return nil, fmt.Errorf("%w: choice %d", ErrIdentity, j+1)
 		}
 		p := ch.Proof
 		if p == nil || p.C0 == nil || p.C1 == nil || p.R0 == nil || p.R1 == nil {
@@ -209,6 +220,9 @@ func Decode(g group.Group, data []byte) (*Ballot, error) {
 		if d.err != nil {
 			return nil, fmt.Errorf("choice %d: %w", j+1, d.err)
 		}
+		if isIdentity(ct.A) {
+			return nil, fmt.Errorf("%w: choice %d", ErrIdentity, j+1)
+		}
 		b.Choices[j] = Choice{Ciphertext: ct, Proof: p}
 	}
 	b.Sum = &zkp.SumProof{C: d.scalar(), S: d.scalar()}
@@ -255,6 +269,12 @@ func (d *decoder) scalar() group.Scalar {
 		return nil
 	}
 	return s
+}
+
+// isIdentity reports whether e is the group identity. It compares against
+// e - e rather than a fixed encoding so that it holds for any group backend.
+func isIdentity(e group.Element) bool {
+	return e.Equal(e.Sub(e))
 }
 
 // Hash returns ballot_hash, the SHA-256 digest of an encoded ballot. It is the
