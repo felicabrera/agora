@@ -123,6 +123,12 @@ acta firmada por dos integrantes. En ambos casos el reemplazo queda en el regist
 auditable de la elección. Una banca ya consumida no se habilita de nuevo para nadie,
 aunque llegue el titular.
 
+**Habilitación en la urna.** La urna no habilita bancas después del fin de la sesión. Un
+voto habilitado antes del fin puede terminar; si a los 5 minutos del fin no terminó, la
+habilitación se cancela sin consumir la banca y la cancelación queda en el diario. Un solo
+hilo consume la banca y registra el voto en una misma entrada del diario, que se sincroniza
+en los dos discos antes de imprimir el comprobante.
+
 **Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
 canal: remoto, o una mesa presencial concreta. Titular y suplentes de una banca votan por
 el mismo canal. La asignación se fija en el padrón antes de congelar el manifiesto, que
