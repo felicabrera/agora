@@ -476,6 +476,9 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 5. Registro de las métricas de participación agregadas en el servidor (mesa, sesión, canal
    y franja de una hora), con supresión de celdas y de complementos menores a 5, sin
    vínculo con la papeleta (`internal/httpapi`, `internal/storage`).
+6. Pruebas de concurrencia de C-01 a C-13 con `go test -race` y pruebas de estrés contra
+   PostgreSQL real (sección "Concurrencia y condiciones de carrera", en el paquete de
+   cada fila).
 
 **Fase 4. Cierre, escrutinio y auditoría** (01/02 al 14/02)
 
@@ -522,6 +525,10 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    diarios, reglas de ingesta (espera, copia, cadena, doble uso de una reserva y original
    que llega después del cierre) y flujo de la comisión electoral (`cmd/agora-urna`,
    `internal/batch`, `internal/election`).
+7. Medición del reloj en la provisión y en la entrega, ventana de 14 días para
+   aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión, y
+   pruebas de C-14 a C-17 y de la deriva del reloj (`cmd/agora-urna`, `internal/httpapi`,
+   `internal/batch`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
 puede ajustarlos si lo justifica, actualizando este documento.
