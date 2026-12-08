@@ -318,8 +318,10 @@ voto ni el orden de emisión.
 Reglas generales, que valen para todo el código:
 
 1. Orden único de bloqueos: elección, mesa o canal, banca y acceso. Nunca al revés.
-2. Toda decisión que depende del tiempo lee el reloj del servidor después de obtener los
-   bloqueos.
+2. Toda decisión del servidor que depende del tiempo lee el reloj del servidor después de
+   obtener los bloqueos. La urna no tiene red durante la jornada: decide con su propio
+   reloj, dentro del hilo de consumo, el fin de la sesión y la cancelación a los 5 minutos,
+   y la ingesta controla esa hora con las mediciones de la decisión 2.
 3. Todo cambio de estado es una actualización condicional sobre el estado esperado, con
    restricciones `UNIQUE` y `CHECK` en PostgreSQL.
 4. Toda operación que se puede repetir es idempotente por una clave: `ballot_hash`, hash
