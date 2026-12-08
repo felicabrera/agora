@@ -249,8 +249,12 @@ La urna habla con los servidores solo por dos operaciones:
 
 1. **Alta y provisión**, antes de la jornada: registro de la urna y su clave de firma, y
    descarga del manifiesto, de la clave pública de la elección, del padrón por banca de
-   sus mesas y de sus sesiones, o de su recorrido si es itinerante (decisión 6).
-2. **Entrega del lote**, al cierre, firmado y por TLS mutuo.
+   sus mesas y de sus sesiones, o de su recorrido si es itinerante (decisión 6). La urna
+   mide la diferencia entre su reloj y el del servidor y guarda la medición firmada en el
+   diario (decisión 2). Se aprovisiona dentro de los 14 días previos al fin de su última
+   sesión o de su recorrido; si no, no abre.
+2. **Entrega del lote**, al cierre, firmado y por TLS mutuo, con la segunda medición del
+   reloj, firmada y guardada en el diario igual que la primera.
 
 Una urna de reserva se aprovisiona igual que las demás (registro, manifiesto y clave
 pública) pero sin padrón. Al reemplazar, recibe en el medio de traspaso el padrón por
