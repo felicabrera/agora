@@ -313,6 +313,48 @@ en vivo; el total de votantes por mesa en el escrutinio se publica según el reg
 cada organización, como en un acta en papel. Las métricas nunca exponen el contenido del
 voto ni el orden de emisión.
 
+## Concurrencia y condiciones de carrera
+
+Reglas generales, que valen para todo el código:
+
+1. Orden único de bloqueos: elección, mesa o canal, banca y acceso. Nunca al revés.
+2. Toda decisión que depende del tiempo lee el reloj del servidor después de obtener los
+   bloqueos.
+3. Todo cambio de estado es una actualización condicional sobre el estado esperado, con
+   restricciones `UNIQUE` y `CHECK` en PostgreSQL.
+4. Toda operación que se puede repetir es idempotente por una clave: `ballot_hash`, hash
+   del lote, índice de autoridad o secuencia del acto.
+5. Un solo escritor por log de FARO y un solo hilo de consumo por urna.
+6. Las pruebas de concurrencia corren con `go test -race` y con pruebas de estrés contra
+   PostgreSQL real.
+
+| ID | Situación | Control | Paquete |
+|---|---|---|---|
+| C-01 | Doble envío con el mismo acceso o la misma banca. | Bloqueo de banca y consumo como actualización condicional sobre la banca sin consumir; `UNIQUE` sobre la banca consumida. | `internal/httpapi`, `internal/storage` |
+| C-02 | Reintento con la solicitud original en curso. | Mismo `ballot_hash` devuelve la misma promesa; otro `ballot_hash` se rechaza. | `internal/httpapi`, `internal/storage` |
+| C-03 | Aceptación en curso contra cierre, pausa por plazo de inclusión y prórroga. | Bloqueo compartido de la elección para aceptar y exclusivo para cerrar, pausar o prorrogar. | `internal/httpapi`, `internal/election` |
+| C-04 | Dos prórrogas simultáneas. | `UNIQUE (election_id, secuencia)` y hash del acto previo. | `internal/election`, `internal/storage` |
+| C-05 | Reemisión de acceso contra consumo. | Mismo bloqueo de banca; la reemisión exige la banca sin consumir e invalida el acceso anterior. | `internal/storage` |
+| C-06 | Reemplazo de titular por suplente contra consumo. | Mismo bloqueo de banca; el reemplazo exige que el titular no haya votado. | `internal/storage` |
+| C-07 | Código de un solo uso en paralelo. | Contador atómico con tope. | `internal/httpapi`, `internal/storage` |
+| C-08 | Dos relays de la outbox. | `FOR UPDATE SKIP LOCKED` con concesión que vence. | `internal/storage`, `internal/faro` |
+| C-09 | Checkpoints de FARO fuera de orden. | Solo se acepta uno más grande, con prueba de consistencia y k cofirmas. | `internal/faro` |
+| C-10 | Más de un escritor en FARO. | Un solo escritor por log (regla 5); un segundo proceso no obtiene el bloqueo del log y no escribe. | `faro` |
+| C-11 | Edición del padrón contra congelamiento del manifiesto. | Bloqueo exclusivo de la elección para congelar; la edición es condicional sobre el manifiesto sin congelar. | `internal/election`, `internal/storage` |
+| C-12 | Parciales de descifrado concurrentes. | Agregado fijado por hash y `UNIQUE (election_id, autoridad)`. | `internal/election`, `internal/storage` |
+| C-13 | Acumulador compartido en la agregación en paralelo. | Cada hilo suma en su propio acumulador y se combinan al final; el resultado no depende del orden. | `crypto/tally` |
+| C-14 | Original, copia y reenvío de un lote al mismo tiempo. | Bloqueo por mesa con máquina de estados; el reenvío es idempotente por el hash del lote. | `internal/batch` |
+| C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
+| C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional, y un original que llega después se trata como llegado después del cierre (decisión 3). | `internal/batch`, `internal/election` |
+| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; fin de sesión con la cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
+| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte en una sola transacción. | `internal/httpapi`, `internal/storage` |
+
+Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
+un canal" (decisión 3) hace que los conjuntos de bancas de cada canal sean disjuntos, así
+que una banca no puede consumirse en el servidor y en una urna sin red a la vez. Eso es lo
+que evita el doble voto entre el canal remoto y una mesa sin red, sin bloqueos compartidos
+entre los dos.
+
 ## `crypto/` es público, `internal/` no
 
 `crypto/` es la superficie auditable. Es de lectura pública (source-available, solo
