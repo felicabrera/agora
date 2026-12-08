@@ -82,8 +82,26 @@ La API tiene desde el principio un punto de ingreso de lotes que verifica la fir
 lote, la cadena de hashes del diario, que los dos diarios de la urna coincidan y que las
 bancas consumidas en el lote pertenezcan a la mesa de esa urna (decisión 3). También
 verifica que cada voto del lote pertenezca a una sesión declarada en el manifiesto para
-esa mesa (canal, mesa, inicio y fin de sesión, decisión 6). Si un voto cae fuera de toda
-sesión declarada, el lote se rechaza. El lote de una urna de reserva se acepta con las
+esa mesa (canal, mesa, inicio y fin de sesión, decisión 6), con esta regla del reloj de la
+urna:
+
+- Un voto está en sesión por su lugar en el diario y no por su hora. Vale si está entre el
+  registro de apertura y el de cierre de una sesión declarada, dentro de la cadena de
+  hashes. La hora de cada voto es informativa.
+- La hora se controla solo en la apertura y en el cierre. La urna mide la diferencia entre
+  su reloj y el del servidor al aprovisionarse y al entregar el lote, y guarda las dos
+  mediciones firmadas en el diario (decisión 7). La ingesta corrige la hora de la apertura
+  y del cierre con la deriva medida y las acepta si quedan dentro de la sesión declarada,
+  con 5 minutos de tolerancia. Si falta la medición de entrega (por ejemplo, en la copia
+  del diario que trae una urna de reserva), aplica la tolerancia sin corregir.
+- Si la hora corregida queda fuera de la tolerancia, o si hay un voto fuera de un par de
+  apertura y cierre, la ingesta no rechaza ni acepta el lote: la mesa pasa a la comisión
+  electoral con la evidencia (diario, mediciones y actas), igual que en la decisión 3. La
+  comisión valida la mesa, deja fuera del cómputo las papeletas fuera de sesión (el diario
+  las identifica sin revelar su contenido) o la anula, según su reglamento. El cierre no
+  termina mientras haya una mesa sin resolver, y la resolución se publica.
+
+El lote de una urna de reserva se acepta con las
 reglas de la decisión 3, y si el lote de la urna que reemplazó todavía no llegó, queda en
 espera en lugar de rechazarse. La espera termina al cierre de la elección: si el lote
 original no llegó, se usa la copia del diario que trae la urna de reserva (decisión 3). En
