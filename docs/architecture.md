@@ -425,10 +425,21 @@ proyecto:
 
 ## Dependencias
 
-Hoy hay **una sola dependencia directa**: `github.com/gtank/ristretto255`. Eso es
-intencional. La superficie de dependencias de un sistema de votación forma parte de su
-modelo de amenazas, y cada módulo agregado es código que hay que confiar o auditar. Antes
-de agregar uno, la pregunta es si la biblioteca estándar alcanza.
+En `development` hay **una sola dependencia directa**: `github.com/gtank/ristretto255`.
+Eso es intencional. La superficie de dependencias de un sistema de votación forma parte de
+su modelo de amenazas, y cada módulo agregado es código que hay que confiar o auditar.
+Antes de agregar uno, la pregunta es si la biblioteca estándar alcanza.
+
+El manifiesto de `internal/election` (PR #33) suma dos, solo en ese paquete y fuera de
+`crypto/`:
+
+- `golang.org/x/text` (`unicode/norm`), para rechazar textos del manifiesto que no estén
+  en NFC, como exige la sección 3.1 de la Especificación Criptográfica. La biblioteca
+  estándar de Go no trae normalización Unicode.
+- `filippo.io/edwards25519`, para validar que cada clave Ed25519 del manifiesto sea un
+  punto válido, con codificación canónica y que no sea de orden pequeño. Ya era
+  dependencia indirecta de `github.com/gtank/ristretto255`, así que no suma código nuevo
+  que confiar: solo pasa a ser directa.
 
 Las dependencias que se prevén se aíslan donde se usan, para que el núcleo criptográfico
 siga siendo verificable por sí solo:
