@@ -3,9 +3,11 @@ package election
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestFreezeRoundTrips(t *testing.T) {
@@ -222,6 +224,7 @@ func TestFreezeRejectsInvalidManifests(t *testing.T) {
 		{"small-order FARO key", func(m *Manifest) { m.FaroKey = Key{1} }, "small order"},
 		{"non-canonical FARO key", func(m *Manifest) { m.FaroKey = nonCanonicalIdentity() }, "FARO key"},
 		{"time before the epoch", func(m *Manifest) { m.Period.Open = at(0, 0).AddDate(-100, 0, 0) }, "Unix epoch"},
+		{"time after year 9999", func(m *Manifest) { m.Period.Close = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) }, "end of year 9999"},
 		{"time with fraction of a second", func(m *Manifest) { m.Period.Open = at(0, 8).Add(1) }, "whole second"},
 	}
 	for _, c := range cases {
@@ -366,5 +369,27 @@ func TestDecodeRejectsUnknownStationKind(t *testing.T) {
 	raw[off] = 7
 	if _, err := Decode(raw); err == nil || !strings.Contains(err.Error(), "unknown kind 7") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// Times near math.MaxInt64 wrap inside time.Time and compare backwards, which
+// let a reversed period pass. The decoder rejects anything after year 9999.
+func TestDecodeRejectsTimesBeyondYear9999(t *testing.T) {
+	raw := mustFreeze(t, sampleManifest(t, "far-future")).Bytes()
+	// Magic, version, mode, C, n, t and N come before the election period.
+	open := len(magic) + 1 + 1 + 6 + 8
+	put := func(b []byte, off int, v uint64) { binary.BigEndian.PutUint64(b[off:], v) }
+
+	reversed := bytes.Clone(raw)
+	put(reversed, open, 9223371974719179008)
+	put(reversed, open+8, 9223371974719179007)
+	if _, err := Decode(reversed); err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("reversed period near MaxInt64: got %v", err)
+	}
+
+	edge := bytes.Clone(raw)
+	put(edge, open+8, 253402300799+1) // one second after 9999-12-31T23:59:59Z
+	if _, err := Decode(edge); err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("close one second after year 9999: got %v", err)
 	}
 }

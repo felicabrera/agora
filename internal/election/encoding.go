@@ -55,6 +55,12 @@ const (
 	channelInPerson = 1 << 1
 	kindFixed       = 0
 	kindItinerant   = 1
+
+	// maxUnix is 9999-12-31T23:59:59Z, the last second RFC 3339 can write.
+	// time.Time keeps its seconds from year 1, so Unix values close to
+	// math.MaxInt64 wrap inside it and compare in the wrong order; bounding
+	// every time here keeps Before and After exact.
+	maxUnix = 253402300799
 )
 
 type writer struct {
@@ -95,8 +101,8 @@ func (w *writer) text(what, s string) {
 
 func (w *writer) time(what string, t time.Time) {
 	secs := t.Unix()
-	if t.Nanosecond() != 0 || secs < 0 {
-		w.fail("%s must be a whole second at or after the Unix epoch, got %v", what, t)
+	if t.Nanosecond() != 0 || secs < 0 || secs > maxUnix {
+		w.fail("%s must be a whole second from the Unix epoch to the end of year 9999, got %v", what, t)
 		return
 	}
 	w.u64(uint64(secs))
@@ -274,7 +280,7 @@ func (r *reader) text() string { return string(r.take(int(r.u16()))) }
 
 func (r *reader) time(what string) time.Time {
 	v := r.u64()
-	if v > math.MaxInt64 {
+	if v > maxUnix {
 		r.fail("%s %d is out of range", what, v)
 		return time.Time{}
 	}
