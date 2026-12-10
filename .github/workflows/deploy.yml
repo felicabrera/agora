@@ -51,7 +51,9 @@ jobs:
           APPS_HOST: ${{ secrets.APPS_HOST }}
           HOST_PORT: ${{ secrets.HOST_PORT }}
         run: |
-          ipv4='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+          # Each octet 0 to 255, no leading zeros.
+          octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+          ipv4="^($octet\\.){3}$octet\$"
           [[ $EDGE_HOST =~ $ipv4 && $APPS_HOST =~ $ipv4 ]] || { echo "EDGE_HOST or APPS_HOST is not an IPv4 address" >&2; exit 1; }
           [[ $HOST_PORT =~ ^[0-9]{1,5}$ ]] || { echo "HOST_PORT is not a port" >&2; exit 1; }
 
@@ -90,7 +92,9 @@ jobs:
           esac
           # The values are substituted into an nginx config, so check their
           # shape first: an IPv4 address and a port, nothing else.
-          ipv4='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+          # Each octet 0 to 255, no leading zeros.
+          octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+          ipv4="^($octet\\.){3}$octet\$"
           [[ $EDGE_HOST =~ $ipv4 && $APPS_HOST =~ $ipv4 ]] || { echo "EDGE_HOST or APPS_HOST is not an IPv4 address" >&2; exit 1; }
           [[ $HOST_PORT =~ ^[0-9]{1,5}$ ]] || { echo "HOST_PORT is not a port" >&2; exit 1; }
           vhost="$RUNNER_TEMP/$domain.conf"
