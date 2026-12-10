@@ -42,6 +42,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # Fail before anything touches the running container: an empty or
+      # malformed APPS_HOST would make compose fall back to the loopback bind
+      # and recreate the container where the edge can no longer reach it.
+      - name: Check the deploy topology secrets
+        env:
+          EDGE_HOST: ${{ secrets.EDGE_HOST }}
+          APPS_HOST: ${{ secrets.APPS_HOST }}
+          HOST_PORT: ${{ secrets.HOST_PORT }}
+        run: |
+          ipv4='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+          [[ $EDGE_HOST =~ $ipv4 && $APPS_HOST =~ $ipv4 ]] || { echo "EDGE_HOST or APPS_HOST is not an IPv4 address" >&2; exit 1; }
+          [[ $HOST_PORT =~ ^[0-9]{1,5}$ ]] || { echo "HOST_PORT is not a port" >&2; exit 1; }
+
       - name: Sync source to the release directory
         run: |
           rsync -a --delete \
