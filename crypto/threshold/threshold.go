@@ -9,16 +9,33 @@
 // Lagrange interpolation "in the exponent" recombines them into x*A, after which
 // the plaintext point is B - x*A. No authority ever reconstructs x.
 //
-// Two limitations are load-bearing and are stated here rather than discovered
-// later.
+// Proof of correct decryption. A partial decryption is not taken on the
+// authority's word. Each authority i has a public verification key Y_i = x_i*G
+// and publishes, with D_i, a Chaum-Pedersen proof (Chaum, Pedersen, "Wallet
+// Databases with Observers", CRYPTO '92) that log_G(Y_i) = log_A(D_i), made
+// non-interactive with the Fiat-Shamir transform (Fiat, Shamir, CRYPTO '86).
+// The format follows the Especificación Criptográfica para AGORA:
 //
-// No proof of correct decryption. A partial decryption D_i is accepted on the
-// authority's word. A malicious or faulty authority can submit a D_i that is not
-// x_i·A, and Combine will fold it in and produce a wrong plaintext point with no
-// indication that anything went wrong. Making this detectable needs each
-// authority to publish a Chaum-Pedersen proof that log_G(Y_i) = log_A(D_i),
-// verified before combining. That is required before any real election and is
-// not implemented here.
+//   - ctx = election_id || u16be(i), with election_id the 32-byte SHA-256 of the
+//     election manifest and i in 1..65535 (section 2.4);
+//   - the prover picks w, sets t1 = w*G and t2 = w*A, computes
+//     c = H512("AGORA/v1/decryption-proof" || ctx || Y_i || A || D_i || t1 || t2)
+//     reduced mod l, with elements in their canonical 32-byte encoding, and
+//     answers s = w + c*x_i; the proof is (c, s) (section 5.4);
+//   - the verifier recomputes t1 = s*G - c*Y_i and t2 = s*A - c*D_i and accepts
+//     iff the challenge over them equals c (section 5.4);
+//   - Combine verifies every proof and rejects the set, before interpolating, if
+//     an index is 0 or repeated, a proof is invalid or fewer than t partials
+//     remain (section 5.5).
+//
+// Binding the election in ctx stops a proof from being replayed in another
+// election; binding the index stops one authority's proof from being presented
+// as another's. Verification takes Y_i as input and never derives it from a
+// share, so it works the same with the dealer's keys and with the DKG of
+// ÁGORA Pro (architecture decision 4).
+//
+// One limitation is load-bearing and is stated here rather than discovered
+// later.
 //
 // Trusted dealer. The polynomial is sampled in one place at setup, which means
 // whoever runs the dealer briefly holds x. That is tolerable for ÁGORA Lite,
