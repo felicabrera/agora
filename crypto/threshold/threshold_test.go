@@ -21,12 +21,12 @@ func mustPartial(t testing.TB, g group.Group, s Share, A group.Element) PartialD
 	return p
 }
 
-// keysOf returns the verification keys of shares, indexed by authority, the
-// way the dealer publishes them.
-func keysOf(g group.Group, shares []Share) map[uint64]group.Element {
-	keys := make(map[uint64]group.Element, len(shares))
+// keysOf returns the verification keys of shares in index order, keys[i-1] =
+// Y_i, the way the manifest lists them.
+func keysOf(g group.Group, shares []Share) []group.Element {
+	keys := make([]group.Element, len(shares))
 	for _, s := range shares {
-		keys[s.Index] = s.VerificationKey(g)
+		keys[s.Index-1] = s.VerificationKey(g)
 	}
 	return keys
 }
@@ -140,12 +140,12 @@ func TestCombineRejectsMalformedQuorums(t *testing.T) {
 	const thresh = 3
 	p1, p2, p3, p4 := partials[0], partials[1], partials[2], partials[3]
 	forged := PartialDecryption{Index: 4, D: p4.D.Add(g.Generator()), Proof: p4.Proof}
-	withoutKey3 := map[uint64]group.Element{1: keys[1], 2: keys[2], 4: keys[4], 5: keys[5]}
+	withoutKey3 := []group.Element{keys[0], keys[1], nil, keys[3], keys[4]}
 
 	cases := []struct {
 		name     string
 		t        int
-		keys     map[uint64]group.Element
+		keys     []group.Element
 		partials []PartialDecryption
 	}{
 		{"empty", thresh, keys, nil},
@@ -153,6 +153,7 @@ func TestCombineRejectsMalformedQuorums(t *testing.T) {
 		// Index 0 evaluates the polynomial at its constant term, which is the
 		// secret itself. It is never dealt, so it must never be accepted.
 		{"index zero", thresh, keys, []PartialDecryption{{Index: 0, D: p1.D, Proof: p1.Proof}, p2, p3}},
+		{"index beyond n", thresh, keys, []PartialDecryption{{Index: 6, D: p1.D, Proof: p1.Proof}, p2, p3}},
 		{"index beyond u16", thresh, keys, []PartialDecryption{{Index: maxIndex + 1, D: p1.D, Proof: p1.Proof}, p2, p3}},
 		{"repeated authority", thresh, keys, []PartialDecryption{p1, p1, p2}},
 		{"repeated authority with t met", thresh, keys, []PartialDecryption{p1, p2, p3, p1}},
@@ -163,6 +164,7 @@ func TestCombineRejectsMalformedQuorums(t *testing.T) {
 		// still rejects the set: a bad proof is reported, never skipped.
 		{"one forged among t+1", thresh, keys, []PartialDecryption{p1, p2, p3, forged}},
 		{"t zero", 0, keys, []PartialDecryption{p1, p2, p3}},
+		{"t beyond n", 6, keys, []PartialDecryption{p1, p2, p3, p4, partials[4]}},
 	}
 	for _, tc := range cases {
 		if _, err := Combine(g, tc.t, testElectionID, tc.keys, A, tc.partials); err == nil {
@@ -197,7 +199,7 @@ func TestSplitSecretRejectsIndicesBeyondUint16(t *testing.T) {
 
 // dealProofs deals a Lite-sized (5, 3) key and returns, for a random A, every
 // authority's verification key and honest partial decryption.
-func dealProofs(t *testing.T) (g group.Group, x group.Scalar, A group.Element, keys map[uint64]group.Element, partials []PartialDecryption) {
+func dealProofs(t *testing.T) (g group.Group, x group.Scalar, A group.Element, keys []group.Element, partials []PartialDecryption) {
 	t.Helper()
 	g = group.NewRistretto255()
 	x, shares, err := Deal(g, 5, 3, rand.Reader)
@@ -232,7 +234,7 @@ func TestVerificationKeyIsShareTimesG(t *testing.T) {
 func TestHonestPartialVerifies(t *testing.T) {
 	g, _, A, keys, partials := dealProofs(t)
 	for _, p := range partials {
-		if !VerifyPartial(g, testElectionID, keys[p.Index], A, p) {
+		if !VerifyPartial(g, testElectionID, keys[p.Index-1], A, p) {
 			t.Fatalf("honest partial decryption of authority %d did not verify", p.Index)
 		}
 	}
@@ -244,6 +246,7 @@ func TestHonestPartialVerifies(t *testing.T) {
 func TestVerifyPartialRejectsTampering(t *testing.T) {
 	g, _, A, keys, partials := dealProofs(t)
 	p1, p2 := partials[0], partials[1]
+	y1, y2 := keys[0], keys[1]
 	one := g.ScalarFromUint64(1)
 	otherElection := testElectionID
 	otherElection[0] ^= 0x01
@@ -255,27 +258,27 @@ func TestVerifyPartialRejectsTampering(t *testing.T) {
 		eid  [32]byte
 		p    PartialDecryption
 	}{
-		{"altered D", keys[1], A, testElectionID,
+		{"altered D", y1, A, testElectionID,
 			PartialDecryption{Index: 1, D: p1.D.Add(g.Generator()), Proof: p1.Proof}},
-		{"D of another authority", keys[1], A, testElectionID,
+		{"D of another authority", y1, A, testElectionID,
 			PartialDecryption{Index: 1, D: p2.D, Proof: p1.Proof}},
-		{"proof relabelled to another index", keys[2], A, testElectionID,
+		{"proof relabelled to another index", y2, A, testElectionID,
 			PartialDecryption{Index: 2, D: p1.D, Proof: p1.Proof}},
-		{"proof of another index", keys[1], A, testElectionID,
+		{"proof of another index", y1, A, testElectionID,
 			PartialDecryption{Index: 1, D: p1.D, Proof: p2.Proof}},
-		{"another election", keys[1], A, otherElection, p1},
-		{"another A", keys[1], otherA, testElectionID, p1},
-		{"altered c", keys[1], A, testElectionID,
+		{"another election", y1, A, otherElection, p1},
+		{"another A", y1, otherA, testElectionID, p1},
+		{"altered c", y1, A, testElectionID,
 			PartialDecryption{Index: 1, D: p1.D, Proof: DecryptionProof{C: p1.Proof.C.Add(one), S: p1.Proof.S}}},
-		{"altered s", keys[1], A, testElectionID,
+		{"altered s", y1, A, testElectionID,
 			PartialDecryption{Index: 1, D: p1.D, Proof: DecryptionProof{C: p1.Proof.C, S: p1.Proof.S.Add(one)}}},
-		{"index zero", keys[1], A, testElectionID,
+		{"index zero", y1, A, testElectionID,
 			PartialDecryption{Index: 0, D: p1.D, Proof: p1.Proof}},
-		{"index beyond u16", keys[1], A, testElectionID,
+		{"index beyond u16", y1, A, testElectionID,
 			PartialDecryption{Index: 1 + 1<<16, D: p1.D, Proof: p1.Proof}},
-		{"missing D", keys[1], A, testElectionID,
+		{"missing D", y1, A, testElectionID,
 			PartialDecryption{Index: 1, Proof: p1.Proof}},
-		{"missing proof", keys[1], A, testElectionID,
+		{"missing proof", y1, A, testElectionID,
 			PartialDecryption{Index: 1, D: p1.D}},
 		{"missing key", nil, A, testElectionID, p1},
 	}

@@ -199,16 +199,16 @@ func TestVectors(t *testing.T) {
 			B := mustElement(t, g, v.B)
 
 			// Only public data from here on: verification keys, D_i, (c, s).
-			keys := make(map[uint64]group.Element, len(v.Authorities))
+			keys := make([]group.Element, len(v.Authorities))
 			partials := make([]PartialDecryption, len(v.Authorities))
 			for k, a := range v.Authorities {
-				keys[a.Index] = mustElement(t, g, a.VerificationKey)
+				keys[a.Index-1] = mustElement(t, g, a.VerificationKey)
 				partials[k] = PartialDecryption{
 					Index: a.Index,
 					D:     mustElement(t, g, a.D),
 					Proof: DecryptionProof{C: mustScalar(t, g, a.C), S: mustScalar(t, g, a.S)},
 				}
-				if !VerifyPartial(g, eid, keys[a.Index], A, partials[k]) {
+				if !VerifyPartial(g, eid, keys[a.Index-1], A, partials[k]) {
 					t.Fatalf("authority %d: published proof does not verify", a.Index)
 				}
 			}

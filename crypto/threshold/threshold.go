@@ -271,16 +271,18 @@ func interpolate(g group.Group, partials []PartialDecryption) group.Element {
 
 // Combine verifies the partial decryptions of the ciphertext with first
 // component A in the election electionID and recombines them into x*A. keys
-// maps each authority index to its public verification key Y_i; t is the
-// threshold the key was dealt with. The caller then recovers the plaintext
-// point as B - x*A.
+// holds the n public verification keys in index order, keys[i-1] = Y_i, as the
+// election manifest lists them (Especificación Criptográfica, section 3.1); t
+// is the threshold the key was dealt with. The caller then recovers the
+// plaintext point as B - x*A.
 //
 // It applies the rules of the Especificación Criptográfica, section 5.5, before
 // interpolating, and rejects the whole set if any of them fails:
 //
-//   - an index is 0 (or does not fit the u16 of the proof context),
+//   - t is outside 1..n, or n is beyond 65535,
+//   - an index is 0 or greater than n,
 //   - an index appears more than once,
-//   - an index has no verification key in keys,
+//   - a verification key in keys is missing,
 //   - any proof is invalid,
 //   - fewer than t partial decryptions remain.
 //
@@ -302,9 +304,18 @@ func interpolate(g group.Group, partials []PartialDecryption) group.Element {
 // Why t is an input. Fewer than t correct partials interpolate a polynomial of
 // the wrong degree, which again yields a well-formed but meaningless element.
 // The function cannot tell that from the partials, so it has to be told t.
-func Combine(g group.Group, t int, electionID [32]byte, keys map[uint64]group.Element, A group.Element, partials []PartialDecryption) (group.Element, error) {
-	if t < 1 {
-		return nil, fmt.Errorf("threshold: need t >= 1, got t=%d", t)
+func Combine(g group.Group, t int, electionID [32]byte, keys []group.Element, A group.Element, partials []PartialDecryption) (group.Element, error) {
+	n := len(keys)
+	if n > maxIndex {
+		return nil, fmt.Errorf("threshold: at most %d authorities, got n=%d", maxIndex, n)
+	}
+	if t < 1 || t > n {
+		return nil, fmt.Errorf("threshold: need 1 <= t <= n, got t=%d n=%d", t, n)
+	}
+	for k, y := range keys {
+		if y == nil {
+			return nil, fmt.Errorf("threshold: no verification key for authority %d", k+1)
+		}
 	}
 	if A == nil {
 		return nil, fmt.Errorf("threshold: no ciphertext to combine partial decryptions for")
@@ -314,22 +325,19 @@ func Combine(g group.Group, t int, electionID [32]byte, keys map[uint64]group.El
 		if p.Index == 0 {
 			return nil, fmt.Errorf("threshold: partial decryption %d has index 0, which is the secret itself", k)
 		}
-		if p.Index > maxIndex {
-			return nil, fmt.Errorf("threshold: partial decryption %d has index %d, beyond the largest index %d", k, p.Index, maxIndex)
+		if p.Index > uint64(n) {
+			return nil, fmt.Errorf("threshold: partial decryption %d has index %d, outside 1..%d", k, p.Index, n)
 		}
 		if _, dup := seen[p.Index]; dup {
 			return nil, fmt.Errorf("threshold: authority %d submitted more than one partial decryption", p.Index)
 		}
 		seen[p.Index] = struct{}{}
-		if keys[p.Index] == nil {
-			return nil, fmt.Errorf("threshold: no verification key for authority %d", p.Index)
-		}
 	}
 	if len(partials) < t {
 		return nil, fmt.Errorf("threshold: %d partial decryptions, need at least t=%d", len(partials), t)
 	}
 	for _, p := range partials {
-		if !VerifyPartial(g, electionID, keys[p.Index], A, p) {
+		if !VerifyPartial(g, electionID, keys[p.Index-1], A, p) {
 			return nil, fmt.Errorf("threshold: authority %d: invalid decryption proof", p.Index)
 		}
 	}
