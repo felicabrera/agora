@@ -21,146 +21,168 @@ func mustPartial(t testing.TB, g group.Group, s Share, A group.Element) PartialD
 	return p
 }
 
-// decryptWith recombines the given shares against ciphertext ct and returns the
-// recovered plaintext point B - x*A.
-func decryptWith(t testing.TB, g group.Group, shares []Share, ct *elgamal.Ciphertext) group.Element {
-	t.Helper()
-	partials := make([]PartialDecryption, len(shares))
-	for k, s := range shares {
-		partials[k] = mustPartial(t, g, s, ct.A)
+// keysOf returns the verification keys of shares, indexed by authority, the
+// way the dealer publishes them.
+func keysOf(g group.Group, shares []Share) map[uint64]group.Element {
+	keys := make(map[uint64]group.Element, len(shares))
+	for _, s := range shares {
+		keys[s.Index] = s.VerificationKey(g)
 	}
-	xA, err := Combine(g, partials)
-	if err != nil {
-		panic("threshold: test helper combined an invalid quorum: " + err.Error())
-	}
-	return ct.B.Sub(xA)
+	return keys
 }
 
-func TestThresholdDecryptsWithQuorum(t *testing.T) {
+// TestEveryQuorumCombinesToXA tries every subset of the five authorities. Each
+// subset of at least t verified partials must combine to exactly x*A, and each
+// smaller one must be rejected.
+func TestEveryQuorumCombinesToXA(t *testing.T) {
+	g, x, A, keys, partials := dealProofs(t)
+	const thresh = 3
+	want := A.ScalarMul(x)
+	for mask := 1; mask < 1<<len(partials); mask++ {
+		var subset []PartialDecryption
+		for k := range partials {
+			if mask&(1<<k) != 0 {
+				subset = append(subset, partials[k])
+			}
+		}
+		got, err := Combine(g, thresh, testElectionID, keys, A, subset)
+		if len(subset) < thresh {
+			if err == nil {
+				t.Errorf("subset %05b: Combine accepted %d < t partials", mask, len(subset))
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("subset %05b: Combine: %v", mask, err)
+			continue
+		}
+		if !got.Equal(want) {
+			t.Errorf("subset %05b: Combine did not yield x*A", mask)
+		}
+	}
+}
+
+// TestThresholdDecryptsEndToEnd encrypts with crypto/elgamal under the dealt
+// key, has a quorum of authorities decrypt, and recovers the message, both for
+// single ciphertexts and for a homomorphic tally.
+func TestThresholdDecryptsEndToEnd(t *testing.T) {
 	g := group.NewRistretto255()
 	const n, thresh = 5, 3
-
 	x, shares, err := Deal(g, n, thresh, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pk := elgamal.PublicKeyFrom(g, x)
+	keys := keysOf(g, shares)
 
-	// Encrypt m=1 and recover it through a quorum of authorities.
+	decrypt := func(ct *elgamal.Ciphertext, quorum []Share) group.Element {
+		t.Helper()
+		partials := make([]PartialDecryption, len(quorum))
+		for k, s := range quorum {
+			partials[k] = mustPartial(t, g, s, ct.A)
+		}
+		xA, err := Combine(g, thresh, testElectionID, keys, ct.A, partials)
+		if err != nil {
+			t.Fatalf("Combine: %v", err)
+		}
+		return ct.B.Sub(xA)
+	}
+
+	tally := elgamal.Identity(g)
+	var sum uint64
+	for _, m := range []uint64{0, 1, 1, 7} {
+		ct, _, err := elgamal.EncryptRandom(pk, m, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !decrypt(ct, shares[:thresh]).Equal(elgamal.PointFromCount(g, m)) {
+			t.Fatalf("quorum failed to decrypt %d", m)
+		}
+		tally = elgamal.Add(tally, ct)
+		sum += m
+	}
+	quorum := []Share{shares[1], shares[3], shares[4]}
+	if !decrypt(tally, quorum).Equal(elgamal.PointFromCount(g, sum)) {
+		t.Fatalf("quorum failed to decrypt the tally %d", sum)
+	}
+}
+
+// TestSubThresholdCannotDecrypt is the safety property: interpolating t-1
+// shares, even honest ones, does not recover the plaintext. Combine refuses to
+// try (see TestCombineRejectsMalformedQuorums); this checks the mathematics
+// underneath.
+func TestSubThresholdCannotDecrypt(t *testing.T) {
+	g := group.NewRistretto255()
+	const n, thresh = 5, 3
+	x, shares, err := Deal(g, n, thresh, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := elgamal.PublicKeyFrom(g, x)
 	ct, _, err := elgamal.EncryptRandom(pk, 1, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := decryptWith(t, g, shares[:thresh], ct)
-	want := elgamal.PointFromCount(g, 1)
-	if !got.Equal(want) {
-		t.Fatal("quorum of t shares failed to decrypt")
-	}
-}
-
-func TestThresholdAnyQuorumAgrees(t *testing.T) {
-	g := group.NewRistretto255()
-	const n, thresh = 5, 3
-	x, shares, _ := Deal(g, n, thresh, rand.Reader)
-	pk := elgamal.PublicKeyFrom(g, x)
-	ct, _, _ := elgamal.EncryptRandom(pk, 1, rand.Reader)
-
-	// Two different quorums must recover the same plaintext point.
-	a := decryptWith(t, g, []Share{shares[0], shares[1], shares[2]}, ct)
-	b := decryptWith(t, g, []Share{shares[1], shares[3], shares[4]}, ct)
-	if !a.Equal(b) {
-		t.Fatal("different quorums disagreed on the decryption")
-	}
-	if !a.Equal(elgamal.PointFromCount(g, 1)) {
-		t.Fatal("quorum decrypted to the wrong value")
-	}
-}
-
-// TestSubThresholdCannotDecrypt is the safety property: t-1 shares must not
-// recover the plaintext.
-func TestSubThresholdCannotDecrypt(t *testing.T) {
-	g := group.NewRistretto255()
-	const n, thresh = 5, 3
-	x, shares, _ := Deal(g, n, thresh, rand.Reader)
-	pk := elgamal.PublicKeyFrom(g, x)
-	ct, _, _ := elgamal.EncryptRandom(pk, 1, rand.Reader)
-
-	got := decryptWith(t, g, shares[:thresh-1], ct) // only t-1 shares
-	if got.Equal(elgamal.PointFromCount(g, 1)) {
+	partials := []PartialDecryption{mustPartial(t, g, shares[0], ct.A), mustPartial(t, g, shares[1], ct.A)}
+	if ct.B.Sub(interpolate(g, partials)).Equal(elgamal.PointFromCount(g, 1)) {
 		t.Fatal("t-1 shares recovered the plaintext: threshold is broken")
 	}
 }
 
-func TestCombineRecoversKeyTimesA(t *testing.T) {
-	// Combine of a quorum must equal x*A exactly.
-	g := group.NewRistretto255()
-	const n, thresh = 7, 4
-	x, shares, _ := Deal(g, n, thresh, rand.Reader)
-
-	a, _ := g.RandomScalar(rand.Reader)
-	A := g.ScalarBaseMul(a)
-
-	partials := make([]PartialDecryption, thresh)
-	for k := 0; k < thresh; k++ {
-		partials[k] = mustPartial(t, g, shares[k], A)
-	}
-	combined, err := Combine(g, partials)
-	if err != nil {
-		t.Fatalf("Combine: %v", err)
-	}
-	if !combined.Equal(A.ScalarMul(x)) {
-		t.Fatal("Lagrange recombination did not yield x*A")
-	}
-}
-
-// TestCombineRejectsRepeatedAuthority guards the failure mode that motivated
-// validating Combine's input. Before it validated, a quorum containing the same
-// authority twice produced a well-formed group element that was simply the wrong
-// answer: Lagrange interpolation is undefined over repeated indices, and because
-// ristretto255 defines the inverse of zero as zero, the degenerate denominator
-// went unnoticed. A wrong x*A means a wrong tally, published with proofs and
-// indistinguishable from a correct one.
-func TestCombineRejectsRepeatedAuthority(t *testing.T) {
-	g := group.NewRistretto255()
-	_, shares, err := Deal(g, 5, 3, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	A := g.ScalarBaseMul(g.ScalarFromUint64(7))
-
-	partials := []PartialDecryption{
-		mustPartial(t, g, shares[0], A),
-		mustPartial(t, g, shares[0], A), // the same authority, twice
-		mustPartial(t, g, shares[1], A),
-	}
-	if _, err := Combine(g, partials); err == nil {
-		t.Fatal("Combine accepted a quorum containing the same authority twice")
-	}
-}
-
+// TestCombineRejectsMalformedQuorums covers the rules of the Especificación
+// Criptográfica, section 5.5. The repeated authority case is the failure mode
+// that first motivated validating Combine's input: Lagrange interpolation is
+// undefined over repeated indices, and because ristretto255 defines the inverse
+// of zero as zero, the degenerate denominator produced a well-formed but wrong
+// x*A instead of an error.
 func TestCombineRejectsMalformedQuorums(t *testing.T) {
-	g := group.NewRistretto255()
-	_, shares, err := Deal(g, 3, 2, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	A := g.ScalarBaseMul(g.ScalarFromUint64(3))
-	valid := mustPartial(t, g, shares[0], A)
+	g, _, A, keys, partials := dealProofs(t)
+	const thresh = 3
+	p1, p2, p3, p4 := partials[0], partials[1], partials[2], partials[3]
+	forged := PartialDecryption{Index: 4, D: p4.D.Add(g.Generator()), Proof: p4.Proof}
+	withoutKey3 := map[uint64]group.Element{1: keys[1], 2: keys[2], 4: keys[4], 5: keys[5]}
 
 	cases := []struct {
 		name     string
+		t        int
+		keys     map[uint64]group.Element
 		partials []PartialDecryption
 	}{
-		{"empty", nil},
+		{"empty", thresh, keys, nil},
+		{"t-1 valid partials", thresh, keys, []PartialDecryption{p1, p2}},
 		// Index 0 evaluates the polynomial at its constant term, which is the
 		// secret itself. It is never dealt, so it must never be accepted.
-		{"index zero", []PartialDecryption{{Index: 0, D: A}, valid}},
-		{"missing value", []PartialDecryption{{Index: 2, D: nil}, valid}},
+		{"index zero", thresh, keys, []PartialDecryption{{Index: 0, D: p1.D, Proof: p1.Proof}, p2, p3}},
+		{"index beyond u16", thresh, keys, []PartialDecryption{{Index: maxIndex + 1, D: p1.D, Proof: p1.Proof}, p2, p3}},
+		{"repeated authority", thresh, keys, []PartialDecryption{p1, p1, p2}},
+		{"repeated authority with t met", thresh, keys, []PartialDecryption{p1, p2, p3, p1}},
+		{"missing verification key", thresh, withoutKey3, []PartialDecryption{p1, p2, p3}},
+		{"no verification keys", thresh, nil, []PartialDecryption{p1, p2, p3}},
+		{"missing value", thresh, keys, []PartialDecryption{{Index: 1, Proof: p1.Proof}, p2, p3}},
+		// Three valid partials are enough on their own, but a forged fourth
+		// still rejects the set: a bad proof is reported, never skipped.
+		{"one forged among t+1", thresh, keys, []PartialDecryption{p1, p2, p3, forged}},
+		{"t zero", 0, keys, []PartialDecryption{p1, p2, p3}},
 	}
 	for _, tc := range cases {
-		if _, err := Combine(g, tc.partials); err == nil {
-			t.Fatalf("%s: Combine = nil error, want an error", tc.name)
+		if _, err := Combine(g, tc.t, testElectionID, tc.keys, A, tc.partials); err == nil {
+			t.Errorf("%s: Combine = nil error, want an error", tc.name)
 		}
+	}
+
+	// Each proof is bound to its election and ciphertext, so the same honest
+	// quorum is rejected under another election_id or another A.
+	quorum := []PartialDecryption{p1, p2, p3}
+	otherElection := testElectionID
+	otherElection[31] ^= 0x80
+	if _, err := Combine(g, thresh, otherElection, keys, A, quorum); err == nil {
+		t.Error("Combine accepted proofs made for another election")
+	}
+	if _, err := Combine(g, thresh, testElectionID, keys, A.Add(g.Generator()), quorum); err == nil {
+		t.Error("Combine accepted proofs made for another ciphertext")
+	}
+	if _, err := Combine(g, thresh, testElectionID, keys, A, quorum); err != nil {
+		t.Errorf("Combine rejected the honest quorum the cases above derive from: %v", err)
 	}
 }
 
@@ -187,9 +209,8 @@ func dealProofs(t *testing.T) (g group.Group, x group.Scalar, A group.Element, k
 		t.Fatal(err)
 	}
 	A = g.ScalarBaseMul(a)
-	keys = make(map[uint64]group.Element, len(shares))
+	keys = keysOf(g, shares)
 	for _, s := range shares {
-		keys[s.Index] = s.VerificationKey(g)
 		partials = append(partials, mustPartial(t, g, s, A))
 	}
 	return g, x, A, keys, partials

@@ -233,49 +233,88 @@ func lagrangeAtZero(g group.Group, indices []uint64, i uint64) group.Scalar {
 	return num.Mul(den.Invert())
 }
 
-// Combine recombines t (or more) partial decryptions into x*A via Lagrange
-// interpolation in the exponent:
+// interpolate is Lagrange interpolation in the exponent:
 //
 //	Σ_i λ_i · D_i = Σ_i λ_i · x_i · A = f(0)·A = x·A
 //
-// The caller then recovers the plaintext point as B - Combine(...).
-//
-// Why this validates its input rather than trusting it. Lagrange interpolation
-// is only defined over distinct, non-zero indices, and neither violation is
-// self-announcing. A repeated index puts a zero factor in the denominator, and
-// because ristretto255 defines the inverse of zero as zero, the function would
-// return a well-formed group element that is simply the wrong answer. Index 0 is
-// worse: f(0) is the secret itself, so accepting it would mean accepting a share
-// that was never supposed to be handed out.
-//
-// A silently wrong result here is a wrong election result, published with
-// proofs, that nobody can distinguish from a correct one. Duplicate submissions
-// are also exactly what a coordination bug or a malicious authority produces, so
-// this is a realistic input and not a theoretical one.
-func Combine(g group.Group, partials []PartialDecryption) (group.Element, error) {
-	if len(partials) == 0 {
-		return nil, fmt.Errorf("threshold: no partial decryptions to combine")
-	}
+// It trusts its input completely: indices must be distinct and non-zero and
+// every D_i must be proven. It stays unexported so that the only way to combine
+// from outside the package is Combine, which checks all of that first.
+func interpolate(g group.Group, partials []PartialDecryption) group.Element {
 	indices := make([]uint64, len(partials))
+	for k, p := range partials {
+		indices[k] = p.Index
+	}
+	acc := g.Identity()
+	for _, p := range partials {
+		acc = acc.Add(p.D.ScalarMul(lagrangeAtZero(g, indices, p.Index)))
+	}
+	return acc
+}
+
+// Combine verifies the partial decryptions of the ciphertext with first
+// component A in the election electionID and recombines them into x*A. keys
+// maps each authority index to its public verification key Y_i; t is the
+// threshold the key was dealt with. The caller then recovers the plaintext
+// point as B - x*A.
+//
+// It applies the rules of the Especificación Criptográfica, section 5.5, before
+// interpolating, and rejects the whole set if any of them fails:
+//
+//   - an index is 0 (or does not fit the u16 of the proof context),
+//   - an index appears more than once,
+//   - an index has no verification key in keys,
+//   - any proof is invalid,
+//   - fewer than t partial decryptions remain.
+//
+// Why reject rather than skip. A partial with a bad proof is evidence that an
+// authority misbehaved or that something between it and here is broken, and
+// that has to surface as an error to whoever runs the tally, not be dropped
+// quietly while the result is published anyway. The error names the authority.
+//
+// Why the index checks matter even with proofs. Lagrange interpolation is only
+// defined over distinct, non-zero indices, and neither violation is
+// self-announcing. A repeated index puts a zero factor in the denominator, and
+// because ristretto255 defines the inverse of zero as zero, the result would be
+// a well-formed group element that is simply the wrong answer. Index 0 is
+// worse: f(0) is the secret itself, so accepting it would mean accepting a
+// share that was never supposed to be handed out. A silently wrong result here
+// is a wrong election result, published with proofs, that nobody can
+// distinguish from a correct one.
+//
+// Why t is an input. Fewer than t correct partials interpolate a polynomial of
+// the wrong degree, which again yields a well-formed but meaningless element.
+// The function cannot tell that from the partials, so it has to be told t.
+func Combine(g group.Group, t int, electionID [32]byte, keys map[uint64]group.Element, A group.Element, partials []PartialDecryption) (group.Element, error) {
+	if t < 1 {
+		return nil, fmt.Errorf("threshold: need t >= 1, got t=%d", t)
+	}
+	if A == nil {
+		return nil, fmt.Errorf("threshold: no ciphertext to combine partial decryptions for")
+	}
 	seen := make(map[uint64]struct{}, len(partials))
 	for k, p := range partials {
 		if p.Index == 0 {
 			return nil, fmt.Errorf("threshold: partial decryption %d has index 0, which is the secret itself", k)
 		}
-		if p.D == nil {
-			return nil, fmt.Errorf("threshold: partial decryption for index %d is missing its value", p.Index)
+		if p.Index > maxIndex {
+			return nil, fmt.Errorf("threshold: partial decryption %d has index %d, beyond the largest index %d", k, p.Index, maxIndex)
 		}
 		if _, dup := seen[p.Index]; dup {
 			return nil, fmt.Errorf("threshold: authority %d submitted more than one partial decryption", p.Index)
 		}
 		seen[p.Index] = struct{}{}
-		indices[k] = p.Index
+		if keys[p.Index] == nil {
+			return nil, fmt.Errorf("threshold: no verification key for authority %d", p.Index)
+		}
 	}
-
-	acc := g.Identity()
+	if len(partials) < t {
+		return nil, fmt.Errorf("threshold: %d partial decryptions, need at least t=%d", len(partials), t)
+	}
 	for _, p := range partials {
-		lambda := lagrangeAtZero(g, indices, p.Index)
-		acc = acc.Add(p.D.ScalarMul(lambda))
+		if !VerifyPartial(g, electionID, keys[p.Index], A, p) {
+			return nil, fmt.Errorf("threshold: authority %d: invalid decryption proof", p.Index)
+		}
 	}
-	return acc, nil
+	return interpolate(g, partials), nil
 }
