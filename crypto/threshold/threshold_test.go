@@ -227,6 +227,40 @@ func TestCombineExcludesInvalidProofsFromS(t *testing.T) {
 	}
 }
 
+// TestEmptyTallyDecryptsToZero covers an election with no accepted ballots.
+// The aggregate starts from the identity (Especificación Criptográfica,
+// section 3.8), so A is the identity and every honest D_i is too. Nothing in
+// sections 5.4 or 5.5 rejects that, and the result has to be a count of 0. A
+// D_i that is not the identity must still fail its proof.
+func TestEmptyTallyDecryptsToZero(t *testing.T) {
+	g := group.NewRistretto255()
+	const n, thresh = 5, 3
+	_, shares, err := Deal(g, n, thresh, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := keysOf(g, shares)
+	empty := elgamal.Identity(g)
+
+	var partials []PartialDecryption
+	for _, s := range shares[:thresh] {
+		partials = append(partials, mustPartial(t, g, s, empty.A))
+	}
+	res, err := Combine(g, thresh, testElectionID, keys, empty.A, partials)
+	if err != nil {
+		t.Fatalf("Combine over an empty tally: %v", err)
+	}
+	if !empty.B.Sub(res.XA).Equal(elgamal.PointFromCount(g, 0)) {
+		t.Fatal("an empty tally did not decrypt to 0")
+	}
+
+	forged := partials[0]
+	forged.D = g.Generator()
+	if VerifyPartial(g, testElectionID, keys[0], empty.A, forged) {
+		t.Fatal("a non-identity D_i verified against an identity A")
+	}
+}
+
 // TestSplitSecretRejectsIndicesBeyondUint16 checks the dealer never hands out
 // an index the proof context cannot encode.
 func TestSplitSecretRejectsIndicesBeyondUint16(t *testing.T) {
