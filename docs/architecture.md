@@ -256,6 +256,19 @@ La urna habla con los servidores solo por dos operaciones:
 2. **Entrega del lote**, al cierre, firmado y por TLS mutuo, con la segunda medición del
    reloj, firmada y guardada en el diario igual que la primera.
 
+En el hardware real la clave de firma de la urna se genera y queda en el TPM, y no sale
+de él (documento de la urna, secciones 2.2 y 3.4). Su algoritmo es una decisión abierta
+(documento de la urna, Tabla 7): la Especificación Criptográfica declara claves Ed25519
+para las urnas, pero falta verificar en banco si el TPM de la plataforma firma con
+Ed25519; si no, la urna firma con ECDSA P-256 y el manifiesto declara el algoritmo de cada
+clave de urna. Mientras tanto `internal/election` usa Ed25519 y la urna simulada guarda su
+clave en disco.
+
+Esta clave es solo del canal presencial. En el canal remoto el dispositivo del votante no
+tiene clave de firma ni firma nada: cifra la papeleta y genera sus pruebas. Lo que se firma
+en ese canal es la promesa de aceptación del servidor y los checkpoints de FARO, con las
+claves Ed25519 que declara el manifiesto.
+
 Una urna de reserva se aprovisiona igual que las demás (registro, manifiesto y clave
 pública) pero sin padrón. Al reemplazar, recibe en el medio de traspaso el padrón por
 banca de la mesa junto con el diario sellado de la urna anterior y, antes de habilitar a
