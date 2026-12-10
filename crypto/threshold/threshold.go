@@ -24,9 +24,10 @@
 //     answers s = w + c*x_i; the proof is (c, s) (section 5.4);
 //   - the verifier recomputes t1 = s*G - c*Y_i and t2 = s*A - c*D_i and accepts
 //     iff the challenge over them equals c (section 5.4);
-//   - Combine verifies every proof and rejects the set, before interpolating, if
-//     an index is 0 or repeated, a proof is invalid or fewer than t partials
-//     remain (section 5.5).
+//   - Combine rejects, before interpolating, an index that is 0, repeated or
+//     beyond n; it leaves every partial with an invalid proof out of the set S
+//     it interpolates, reports those authorities, and rejects |S| < t
+//     (section 5.5).
 //
 // Binding the election in ctx stops a proof from being replayed in another
 // election; binding the index stops one authority's proof from being presented
@@ -50,6 +51,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/felicabrera/agora/crypto/group"
 )
@@ -269,27 +271,41 @@ func interpolate(g group.Group, partials []PartialDecryption) group.Element {
 	return acc
 }
 
+// Combination is the outcome of Combine.
+//
+// Invalid is not an error by itself, because the Especificación Criptográfica,
+// section 5.5, defines S as the partials whose proof verifies and interpolates
+// over S alone. It is reported because the procedure is stricter than the
+// mathematics: RF-14 and CU-10 require that a partial with an invalid proof
+// blocks the publication of the result, and the incident has to name the
+// authority. A caller that publishes MUST refuse to do so while Invalid is not
+// empty; an auditor recombining a published package can use XA and S as they
+// are.
+type Combination struct {
+	XA      group.Element // x*A, interpolated over S
+	S       []uint64      // indices whose proof verified, ascending; published with the result (section 5.8)
+	Invalid []uint64      // indices whose proof did not verify, ascending
+}
+
 // Combine verifies the partial decryptions of the ciphertext with first
-// component A in the election electionID and recombines them into x*A. keys
-// holds the n public verification keys in index order, keys[i-1] = Y_i, as the
-// election manifest lists them (Especificación Criptográfica, section 3.1); t
-// is the threshold the key was dealt with. The caller then recovers the
-// plaintext point as B - x*A.
+// component A in the election electionID and recombines the valid ones into
+// x*A. keys holds the n public verification keys in index order, keys[i-1] =
+// Y_i, as the election manifest lists them (Especificación Criptográfica,
+// section 3.1); t is the threshold the key was dealt with. The caller then
+// recovers the plaintext point as B - x*A.
 //
 // It applies the rules of the Especificación Criptográfica, section 5.5, before
-// interpolating, and rejects the whole set if any of them fails:
+// interpolating. The input is rejected as a whole if:
 //
 //   - t is outside 1..n, or n is beyond 65535,
+//   - a verification key in keys is missing,
 //   - an index is 0 or greater than n,
 //   - an index appears more than once,
-//   - a verification key in keys is missing,
-//   - any proof is invalid,
-//   - fewer than t partial decryptions remain.
+//   - fewer than t partials have a valid proof (|S| < t).
 //
-// Why reject rather than skip. A partial with a bad proof is evidence that an
-// authority misbehaved or that something between it and here is broken, and
-// that has to surface as an error to whoever runs the tally, not be dropped
-// quietly while the result is published anyway. The error names the authority.
+// A partial whose proof does not verify is left out of S and listed in
+// Combination.Invalid, and the rest are combined if |S| >= t. See Combination
+// for why that is reported and not silently dropped.
 //
 // Why the index checks matter even with proofs. Lagrange interpolation is only
 // defined over distinct, non-zero indices, and neither violation is
@@ -304,42 +320,51 @@ func interpolate(g group.Group, partials []PartialDecryption) group.Element {
 // Why t is an input. Fewer than t correct partials interpolate a polynomial of
 // the wrong degree, which again yields a well-formed but meaningless element.
 // The function cannot tell that from the partials, so it has to be told t.
-func Combine(g group.Group, t int, electionID [32]byte, keys []group.Element, A group.Element, partials []PartialDecryption) (group.Element, error) {
+func Combine(g group.Group, t int, electionID [32]byte, keys []group.Element, A group.Element, partials []PartialDecryption) (Combination, error) {
 	n := len(keys)
 	if n > maxIndex {
-		return nil, fmt.Errorf("threshold: at most %d authorities, got n=%d", maxIndex, n)
+		return Combination{}, fmt.Errorf("threshold: at most %d authorities, got n=%d", maxIndex, n)
 	}
 	if t < 1 || t > n {
-		return nil, fmt.Errorf("threshold: need 1 <= t <= n, got t=%d n=%d", t, n)
+		return Combination{}, fmt.Errorf("threshold: need 1 <= t <= n, got t=%d n=%d", t, n)
 	}
 	for k, y := range keys {
 		if y == nil {
-			return nil, fmt.Errorf("threshold: no verification key for authority %d", k+1)
+			return Combination{}, fmt.Errorf("threshold: no verification key for authority %d", k+1)
 		}
 	}
 	if A == nil {
-		return nil, fmt.Errorf("threshold: no ciphertext to combine partial decryptions for")
+		return Combination{}, fmt.Errorf("threshold: no ciphertext to combine partial decryptions for")
 	}
 	seen := make(map[uint64]struct{}, len(partials))
 	for k, p := range partials {
 		if p.Index == 0 {
-			return nil, fmt.Errorf("threshold: partial decryption %d has index 0, which is the secret itself", k)
+			return Combination{}, fmt.Errorf("threshold: partial decryption %d has index 0, which is the secret itself", k)
 		}
 		if p.Index > uint64(n) {
-			return nil, fmt.Errorf("threshold: partial decryption %d has index %d, outside 1..%d", k, p.Index, n)
+			return Combination{}, fmt.Errorf("threshold: partial decryption %d has index %d, outside 1..%d", k, p.Index, n)
 		}
 		if _, dup := seen[p.Index]; dup {
-			return nil, fmt.Errorf("threshold: authority %d submitted more than one partial decryption", p.Index)
+			return Combination{}, fmt.Errorf("threshold: authority %d submitted more than one partial decryption", p.Index)
 		}
 		seen[p.Index] = struct{}{}
 	}
-	if len(partials) < t {
-		return nil, fmt.Errorf("threshold: %d partial decryptions, need at least t=%d", len(partials), t)
-	}
+
+	var valid []PartialDecryption
+	var res Combination
 	for _, p := range partials {
-		if !VerifyPartial(g, electionID, keys[p.Index-1], A, p) {
-			return nil, fmt.Errorf("threshold: authority %d: invalid decryption proof", p.Index)
+		if VerifyPartial(g, electionID, keys[p.Index-1], A, p) {
+			valid = append(valid, p)
+			res.S = append(res.S, p.Index)
+		} else {
+			res.Invalid = append(res.Invalid, p.Index)
 		}
 	}
-	return interpolate(g, partials), nil
+	slices.Sort(res.S)
+	slices.Sort(res.Invalid)
+	if len(valid) < t {
+		return Combination{}, fmt.Errorf("threshold: %d partial decryptions with a valid proof, need at least t=%d (invalid proofs from authorities %v)", len(valid), t, res.Invalid)
+	}
+	res.XA = interpolate(g, valid)
+	return res, nil
 }

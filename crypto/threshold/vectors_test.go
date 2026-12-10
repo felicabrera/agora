@@ -218,8 +218,8 @@ func TestVectors(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Combine: %v", err)
 				}
-				if !got.Equal(want) {
-					t.Fatal("Combine does not reproduce the published x*A")
+				if !got.XA.Equal(want) || len(got.S) != len(quorum) || len(got.Invalid) != 0 {
+					t.Fatalf("Combine does not reproduce the published x*A over the whole quorum (S = %v, Invalid = %v)", got.S, got.Invalid)
 				}
 			}
 			if !B.Sub(want).Equal(elgamal.PointFromCount(g, v.Message)) {

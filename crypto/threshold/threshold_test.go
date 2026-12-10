@@ -2,6 +2,7 @@ package threshold
 
 import (
 	"crypto/rand"
+	"slices"
 	"testing"
 
 	"github.com/felicabrera/agora/crypto/elgamal"
@@ -56,8 +57,11 @@ func TestEveryQuorumCombinesToXA(t *testing.T) {
 			t.Errorf("subset %05b: Combine: %v", mask, err)
 			continue
 		}
-		if !got.Equal(want) {
+		if !got.XA.Equal(want) {
 			t.Errorf("subset %05b: Combine did not yield x*A", mask)
+		}
+		if len(got.S) != len(subset) || len(got.Invalid) != 0 {
+			t.Errorf("subset %05b: S = %v, Invalid = %v, want every index in S", mask, got.S, got.Invalid)
 		}
 	}
 }
@@ -81,11 +85,11 @@ func TestThresholdDecryptsEndToEnd(t *testing.T) {
 		for k, s := range quorum {
 			partials[k] = mustPartial(t, g, s, ct.A)
 		}
-		xA, err := Combine(g, thresh, testElectionID, keys, ct.A, partials)
+		res, err := Combine(g, thresh, testElectionID, keys, ct.A, partials)
 		if err != nil {
 			t.Fatalf("Combine: %v", err)
 		}
-		return ct.B.Sub(xA)
+		return ct.B.Sub(res.XA)
 	}
 
 	tally := elgamal.Identity(g)
@@ -160,9 +164,8 @@ func TestCombineRejectsMalformedQuorums(t *testing.T) {
 		{"missing verification key", thresh, withoutKey3, []PartialDecryption{p1, p2, p3}},
 		{"no verification keys", thresh, nil, []PartialDecryption{p1, p2, p3}},
 		{"missing value", thresh, keys, []PartialDecryption{{Index: 1, Proof: p1.Proof}, p2, p3}},
-		// Three valid partials are enough on their own, but a forged fourth
-		// still rejects the set: a bad proof is reported, never skipped.
-		{"one forged among t+1", thresh, keys, []PartialDecryption{p1, p2, p3, forged}},
+		// A forged partial is left out of S, which leaves only t-1.
+		{"one forged among t", thresh, keys, []PartialDecryption{p1, p2, forged}},
 		{"t zero", 0, keys, []PartialDecryption{p1, p2, p3}},
 		{"t beyond n", 6, keys, []PartialDecryption{p1, p2, p3, p4, partials[4]}},
 	}
@@ -185,6 +188,42 @@ func TestCombineRejectsMalformedQuorums(t *testing.T) {
 	}
 	if _, err := Combine(g, thresh, testElectionID, keys, A, quorum); err != nil {
 		t.Errorf("Combine rejected the honest quorum the cases above derive from: %v", err)
+	}
+}
+
+// TestCombineExcludesInvalidProofsFromS follows the Especificación
+// Criptográfica, section 5.5: S holds only the partials whose proof verifies,
+// the interpolation runs over S, and the authorities left out are reported so
+// that the caller blocks publication (RF-14, CU-10).
+func TestCombineExcludesInvalidProofsFromS(t *testing.T) {
+	g, x, A, keys, partials := dealProofs(t)
+	const thresh = 3
+	p1, p2, p3, p4, p5 := partials[0], partials[1], partials[2], partials[3], partials[4]
+	forged := PartialDecryption{Index: 4, D: p4.D.Add(g.Generator()), Proof: p4.Proof}
+	badS := PartialDecryption{Index: 2, D: p2.D, Proof: DecryptionProof{C: p2.Proof.C, S: p2.Proof.S.Add(g.ScalarFromUint64(1))}}
+
+	cases := []struct {
+		name        string
+		partials    []PartialDecryption
+		wantS       []uint64
+		wantInvalid []uint64
+	}{
+		{"forged D", []PartialDecryption{forged, p1, p2, p3}, []uint64{1, 2, 3}, []uint64{4}},
+		{"altered s", []PartialDecryption{p1, badS, p3, p5}, []uint64{1, 3, 5}, []uint64{2}},
+		{"two invalid, t valid", []PartialDecryption{p5, forged, badS, p3, p1}, []uint64{1, 3, 5}, []uint64{2, 4}},
+	}
+	for _, tc := range cases {
+		res, err := Combine(g, thresh, testElectionID, keys, A, tc.partials)
+		if err != nil {
+			t.Errorf("%s: Combine: %v", tc.name, err)
+			continue
+		}
+		if !slices.Equal(res.S, tc.wantS) || !slices.Equal(res.Invalid, tc.wantInvalid) {
+			t.Errorf("%s: S = %v, Invalid = %v, want %v and %v", tc.name, res.S, res.Invalid, tc.wantS, tc.wantInvalid)
+		}
+		if !res.XA.Equal(A.ScalarMul(x)) {
+			t.Errorf("%s: Combine over S did not yield x*A", tc.name)
+		}
 	}
 }
 
