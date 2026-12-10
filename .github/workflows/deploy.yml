@@ -55,6 +55,11 @@ jobs:
           octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
           ipv4="^($octet\\.){3}$octet\$"
           [[ $EDGE_HOST =~ $ipv4 && $APPS_HOST =~ $ipv4 ]] || { echo "EDGE_HOST or APPS_HOST is not an IPv4 address" >&2; exit 1; }
+          # Loopback would leave the container unreachable from the edge, and
+          # 0.0.0.0 would publish it on every interface of the apps host.
+          for h in "$EDGE_HOST" "$APPS_HOST"; do
+            [[ $h == 127.* || $h == 0.0.0.0 ]] && { echo "EDGE_HOST or APPS_HOST is a loopback or wildcard address" >&2; exit 1; }
+          done
           [[ $HOST_PORT =~ ^[0-9]{1,5}$ ]] || { echo "HOST_PORT is not a port" >&2; exit 1; }
 
       - name: Sync source to the release directory
@@ -96,6 +101,11 @@ jobs:
           octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
           ipv4="^($octet\\.){3}$octet\$"
           [[ $EDGE_HOST =~ $ipv4 && $APPS_HOST =~ $ipv4 ]] || { echo "EDGE_HOST or APPS_HOST is not an IPv4 address" >&2; exit 1; }
+          # Loopback would leave the container unreachable from the edge, and
+          # 0.0.0.0 would publish it on every interface of the apps host.
+          for h in "$EDGE_HOST" "$APPS_HOST"; do
+            [[ $h == 127.* || $h == 0.0.0.0 ]] && { echo "EDGE_HOST or APPS_HOST is a loopback or wildcard address" >&2; exit 1; }
+          done
           [[ $HOST_PORT =~ ^[0-9]{1,5}$ ]] || { echo "HOST_PORT is not a port" >&2; exit 1; }
           vhost="$RUNNER_TEMP/$domain.conf"
           sed -e "s/@DOMAIN@/$domain/g" -e "s/@UPSTREAM@/$APPS_HOST:$HOST_PORT/g" \
