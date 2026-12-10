@@ -29,6 +29,8 @@
 package threshold
 
 import (
+	"crypto/sha512"
+	"encoding/binary"
 	"fmt"
 	"io"
 
@@ -47,11 +49,68 @@ type Share struct {
 	Value group.Scalar
 }
 
+// domainDecryption is the Fiat-Shamir domain separator of the decryption proof
+// (Especificación Criptográfica, section 5.4). It is part of the wire format:
+// changing it invalidates every proof produced under the old string.
+const domainDecryption = "AGORA/v1/decryption-proof"
+
+// DecryptionProof is a Chaum-Pedersen proof (Chaum, Pedersen, "Wallet Databases
+// with Observers", CRYPTO '92) that log_G(Y_i) = log_A(D_i): the authority that
+// published D_i used the same secret x_i that its public verification key Y_i
+// commits to.
+type DecryptionProof struct {
+	C group.Scalar // Fiat-Shamir challenge
+	S group.Scalar // response w + c*x_i
+}
+
 // PartialDecryption is D_i = x_i*A, an authority's contribution to decrypting a
-// ciphertext with first component A.
+// ciphertext with first component A, together with the proof that it is
+// correct.
 type PartialDecryption struct {
 	Index uint64
 	D     group.Element
+	Proof DecryptionProof
+}
+
+// VerificationKey returns the share's public verification key Y_i = x_i*G.
+//
+// It exists for the dealer, which is the only place that holds x_i and Y_i at
+// the same time in ÁGORA Lite. Verification never calls it: VerifyPartial and
+// Combine take Y_i as input, because with a distributed key generation the
+// verification keys come from the DKG transcript and not from any share.
+func (s Share) VerificationKey(g group.Group) group.Element {
+	return g.ScalarBaseMul(s.Value)
+}
+
+// proofContext returns ctx = election_id || u16be(i) (Especificación
+// Criptográfica, section 2.4). Binding the election stops a proof from being
+// replayed in another election, and binding the index stops one authority's
+// proof from being presented as another's.
+func proofContext(electionID [32]byte, i uint64) ([]byte, error) {
+	if i == 0 || i > maxIndex {
+		return nil, fmt.Errorf("threshold: authority index %d is outside 1..%d", i, maxIndex)
+	}
+	ctx := make([]byte, len(electionID)+2)
+	copy(ctx, electionID[:])
+	binary.BigEndian.PutUint16(ctx[len(electionID):], uint16(i))
+	return ctx, nil
+}
+
+// decryptionChallenge is the Fiat-Shamir challenge of the decryption proof:
+//
+//	c = H512("AGORA/v1/decryption-proof" || ctx || Y_i || A || D_i || t1 || t2) mod l
+//
+// with every element in its canonical 32-byte encoding, in that order. It is
+// deliberately separate from the challenge function in crypto/zkp, so that the
+// two transcripts can evolve independently.
+func decryptionChallenge(g group.Group, ctx []byte, y, a, d, t1, t2 group.Element) group.Scalar {
+	h := sha512.New()
+	h.Write([]byte(domainDecryption))
+	h.Write(ctx)
+	for _, e := range []group.Element{y, a, d, t1, t2} {
+		h.Write(e.Bytes())
+	}
+	return g.ScalarFromUniformBytes(h.Sum(nil))
 }
 
 // Deal samples a fresh secret x and splits it into n shares with threshold t.
@@ -106,9 +165,48 @@ func SplitSecret(g group.Group, x group.Scalar, n, t int, rand io.Reader) ([]Sha
 	return shares, nil
 }
 
-// PartialDecrypt computes this authority's partial decryption D_i = x_i*A.
-func (s Share) PartialDecrypt(A group.Element) PartialDecryption {
-	return PartialDecryption{Index: s.Index, D: A.ScalarMul(s.Value)}
+// PartialDecrypt computes this authority's partial decryption D_i = x_i*A in
+// the election electionID, with a proof that log_G(Y_i) = log_A(D_i)
+// (Especificación Criptográfica, section 5.4). The proof nonce w is drawn from
+// rand, which must be a cryptographically secure source: a repeated or
+// predictable w reveals x_i.
+func (s Share) PartialDecrypt(g group.Group, electionID [32]byte, A group.Element, rand io.Reader) (PartialDecryption, error) {
+	ctx, err := proofContext(electionID, s.Index)
+	if err != nil {
+		return PartialDecryption{}, err
+	}
+	if s.Value == nil || A == nil {
+		return PartialDecryption{}, fmt.Errorf("threshold: partial decryption for index %d needs a share and a ciphertext", s.Index)
+	}
+	w, err := g.RandomScalar(rand)
+	if err != nil {
+		return PartialDecryption{}, fmt.Errorf("threshold: sampling the proof nonce: %w", err)
+	}
+	y := g.ScalarBaseMul(s.Value)
+	d := A.ScalarMul(s.Value)
+	t1 := g.ScalarBaseMul(w)
+	t2 := A.ScalarMul(w)
+	c := decryptionChallenge(g, ctx, y, A, d, t1, t2)
+	return PartialDecryption{
+		Index: s.Index,
+		D:     d,
+		Proof: DecryptionProof{C: c, S: w.Add(c.Mul(s.Value))},
+	}, nil
+}
+
+// VerifyPartial reports whether p carries a valid proof that p.D = x_i*A for
+// the x_i behind the verification key y, in the election electionID. It
+// recomputes t1 = s*G - c*Y_i and t2 = s*A - c*D_i and accepts iff the
+// challenge over them equals c (Especificación Criptográfica, section 5.4).
+// An index outside 1..65535 or a missing value is reported as invalid.
+func VerifyPartial(g group.Group, electionID [32]byte, y, A group.Element, p PartialDecryption) bool {
+	ctx, err := proofContext(electionID, p.Index)
+	if err != nil || y == nil || A == nil || p.D == nil || p.Proof.C == nil || p.Proof.S == nil {
+		return false
+	}
+	t1 := g.ScalarBaseMul(p.Proof.S).Sub(y.ScalarMul(p.Proof.C))
+	t2 := A.ScalarMul(p.Proof.S).Sub(p.D.ScalarMul(p.Proof.C))
+	return decryptionChallenge(g, ctx, y, A, p.D, t1, t2).Equal(p.Proof.C)
 }
 
 // lagrangeAtZero returns the Lagrange basis coefficient λ_i evaluated at 0 for
