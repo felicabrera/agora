@@ -207,6 +207,9 @@ func TestFreezeRejectsInvalidManifests(t *testing.T) {
 		{"election closes before opening", func(m *Manifest) { m.Period.Close = m.Period.Open }, "open before it closes"},
 		{"t below 2", func(m *Manifest) { m.Commitments = m.Commitments[:1] }, "t <= n"},
 		{"t above n", func(m *Manifest) { m.VerificationKeys = m.VerificationKeys[:2] }, "t <= n"},
+		{"n above 255", func(m *Manifest) {
+			m.VerificationKeys = append(m.VerificationKeys, make([]Key, maxAuthorities+1-len(m.VerificationKeys))...)
+		}, "n <= 255"},
 		{"Y is the identity", func(m *Manifest) { m.ElectionKey = Key{} }, "identity"},
 		{"F_0 is not Y", func(m *Manifest) { m.Commitments[0] = m.VerificationKeys[0] }, "F_0"},
 		{"Y_i off the polynomial", func(m *Manifest) {

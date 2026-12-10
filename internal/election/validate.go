@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math"
 	"unicode/utf8"
 
 	"filippo.io/edwards25519"
@@ -18,6 +17,13 @@ import (
 const (
 	maxOptions = 340
 	minQuorum  = 2
+
+	// maxAuthorities bounds n. The encoding has room for 65,535 authorities,
+	// but checking the published keys against the Feldman commitments grows
+	// with n·t, and an election runs with a handful of custodians (the
+	// reference configuration is n=5), so the bound keeps every manifest
+	// cheap to validate without limiting any real ceremony.
+	maxAuthorities = 255
 )
 
 // validate checks every rule of section 3.1 and of the v2 fields. It assumes
@@ -56,8 +62,8 @@ func validateParameters(m *Manifest) error {
 		seen[o] = true
 	}
 	n, t := len(m.VerificationKeys), len(m.Commitments)
-	if t < minQuorum || t > n || n > math.MaxUint16 {
-		return fmt.Errorf("election: need %d <= t <= n <= %d, got t=%d n=%d", minQuorum, math.MaxUint16, t, n)
+	if t < minQuorum || t > n || n > maxAuthorities {
+		return fmt.Errorf("election: need %d <= t <= n <= %d, got t=%d n=%d", minQuorum, maxAuthorities, t, n)
 	}
 	if m.MaxVotes < 1 {
 		return errors.New("election: N must be at least 1")
