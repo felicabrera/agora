@@ -457,8 +457,9 @@ Eso es intencional. La superficie de dependencias de un sistema de votación for
 su modelo de amenazas, y cada módulo agregado es código que hay que confiar o auditar.
 Antes de agregar uno, la pregunta es si la biblioteca estándar alcanza.
 
-El manifiesto de `internal/election` (PR #33) suma dos, solo en ese paquete y fuera de
-`crypto/`:
+Hay dos más planificadas, que todavía no están en `development`: entran con el PR #33
+(manifiesto de elección v2), que agrega el paquete `internal/election`. Se usan solo en ese
+paquete y fuera de `crypto/`:
 
 - `golang.org/x/text` (`unicode/norm`), para rechazar textos del manifiesto que no estén
   en NFC, como exige la sección 3.1 de la Especificación Criptográfica. La biblioteca
