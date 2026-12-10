@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/felicabrera/agora/crypto/group"
 )
 
 func TestFreezeRoundTrips(t *testing.T) {
@@ -395,4 +398,48 @@ func TestDecodeRejectsTimesBeyondYear9999(t *testing.T) {
 	if _, err := Decode(edge); err == nil || !strings.Contains(err.Error(), "out of range") {
 		t.Fatalf("close one second after year 9999: got %v", err)
 	}
+}
+
+// Exhaustive over every verification key of the sample: shifting any one of
+// them by G is caught by the batch check and named by the fallback.
+func TestEveryAlteredVerificationKeyIsNamed(t *testing.T) {
+	g := group.NewRistretto255()
+	for i := range sampleManifest(t, "keys").VerificationKeys {
+		m := sampleManifest(t, "keys")
+		shiftKey(t, g, &m.VerificationKeys[i], g.Generator())
+		_, err := m.Freeze()
+		want := fmt.Sprintf("Y_%d does not match the commitments", i+1)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Y_%d shifted by G: got %v, want %q", i+1, err, want)
+		}
+	}
+}
+
+// Two errors that cancel in an unweighted sum (Y_1 + G and Y_2 - G) must still
+// be caught: the weights ρ^(i-1) are what rule this out.
+func TestCancellingKeyErrorsAreCaught(t *testing.T) {
+	g := group.NewRistretto255()
+	m := sampleManifest(t, "cancel")
+	shiftKey(t, g, &m.VerificationKeys[0], g.Generator())
+	shiftKey(t, g, &m.VerificationKeys[1], g.Generator().Neg())
+	if _, err := m.Freeze(); err == nil || !strings.Contains(err.Error(), "Y_1 does not match") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// The largest quorum the manifest admits validates; with the batch check it
+// costs n + t scalar multiplications instead of n·t.
+func TestLargestQuorumValidates(t *testing.T) {
+	m := sampleManifest(t, "largest")
+	m.ElectionKey, m.VerificationKeys, m.Commitments = thresholdKeys(t, newDetReader("largest-keys"), maxAuthorities, maxAuthorities)
+	mustFreeze(t, m)
+}
+
+func shiftKey(t *testing.T, g group.Group, k *Key, by group.Element) {
+	t.Helper()
+	e, err := g.ElementFromBytes(k[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(k[:], e.Add(by).Bytes())
 }

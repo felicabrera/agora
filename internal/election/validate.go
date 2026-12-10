@@ -2,6 +2,7 @@ package election
 
 import (
 	"bytes"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"unicode/utf8"
@@ -92,24 +93,87 @@ func validateKeys(g group.Group, m *Manifest) error {
 	if !commitments[0].Equal(y) {
 		return errors.New("election: commitment F_0 is not the election key Y")
 	}
-	var index uint64
-	for _, vk := range m.VerificationKeys {
-		index++
-		yi, err := g.ElementFromBytes(vk[:])
-		if err != nil {
-			return fmt.Errorf("election: verification key Y_%d: %w", index, err)
-		}
-		// Horner's rule from the highest degree down: Σ_k i^k·F_k.
-		i := g.ScalarFromUint64(index)
-		want := commitments[len(commitments)-1]
-		for k := len(commitments) - 2; k >= 0; k-- {
-			want = want.ScalarMul(i).Add(commitments[k])
-		}
-		if !yi.Equal(want) {
-			return fmt.Errorf("election: verification key Y_%d does not match the commitments", index)
+	keys := make([]group.Element, len(m.VerificationKeys))
+	for i, vk := range m.VerificationKeys {
+		if keys[i], err = g.ElementFromBytes(vk[:]); err != nil {
+			return fmt.Errorf("election: verification key Y_%d: %w", i+1, err)
 		}
 	}
-	return nil
+	if keysMatchCommitments(g, m, keys, commitments) {
+		return nil
+	}
+	// The batch check failed, so some key is wrong. Find which one, so the
+	// organiser gets an error that names it.
+	for i, yi := range keys {
+		if !yi.Equal(evaluateCommitments(g, commitments, uint64(i)+1)) {
+			return fmt.Errorf("election: verification key Y_%d does not match the commitments", i+1)
+		}
+	}
+	panic("election: batch key check failed but every key matches its commitments")
+}
+
+// domainManifestKeys separates the hash that derives the batch weight from
+// every other hash in the protocol (section 2.4).
+const domainManifestKeys = "AGORA/v1/manifest-keys"
+
+// keysMatchCommitments checks every Y_i = Σ_k i^k·F_k at once. Checking each
+// key on its own costs n·t scalar multiplications; instead the n equations are
+// combined with weights ρ^(i-1), so the check becomes
+//
+//	Σ_i ρ^(i-1)·Y_i = Σ_k c_k·F_k, with c_k = Σ_i ρ^(i-1)·i^k,
+//
+// which costs n + t scalar multiplications and n·t scalar-field operations.
+// If some Y_i is off by D_i, the combined equation fails unless
+// Σ_i ρ^(i-1)·D_i = 0, a nonzero polynomial of degree below n in ρ with at
+// most n-1 roots. ρ is a hash of every key and commitment, so whoever chose
+// them cannot pick ρ, and each attempt succeeds with probability at most
+// (n-1)/l, about 2^-244 (Bellare and Rogaway, CCS 1993; the same small-exponent
+// batching as Bellare, Garay and Rabin, EUROCRYPT 1998). An honest manifest
+// always passes, so the result is the same as checking each key.
+func keysMatchCommitments(g group.Group, m *Manifest, keys, commitments []group.Element) bool {
+	h := sha512.New()
+	h.Write([]byte(domainManifestKeys))
+	h.Write(m.ElectionKey[:])
+	for _, k := range m.VerificationKeys {
+		h.Write(k[:])
+	}
+	for _, f := range m.Commitments {
+		h.Write(f[:])
+	}
+	rho := g.ScalarFromUniformBytes(h.Sum(nil))
+
+	coeffs := make([]group.Scalar, len(commitments))
+	for k := range coeffs {
+		coeffs[k] = g.NewScalar()
+	}
+	left := g.Identity()
+	weight := g.ScalarFromUint64(1)
+	for i, yi := range keys {
+		left = left.Add(yi.ScalarMul(weight))
+		x := g.ScalarFromUint64(uint64(i) + 1)
+		term := weight // weight·i^k, starting at k = 0
+		for k := range coeffs {
+			coeffs[k] = coeffs[k].Add(term)
+			term = term.Mul(x)
+		}
+		weight = weight.Mul(rho)
+	}
+	right := g.Identity()
+	for k, f := range commitments {
+		right = right.Add(f.ScalarMul(coeffs[k]))
+	}
+	return left.Equal(right)
+}
+
+// evaluateCommitments returns Σ_k i^k·F_k by Horner's rule, from the highest
+// degree down.
+func evaluateCommitments(g group.Group, commitments []group.Element, i uint64) group.Element {
+	x := g.ScalarFromUint64(i)
+	acc := commitments[len(commitments)-1]
+	for k := len(commitments) - 2; k >= 0; k-- {
+		acc = acc.ScalarMul(x).Add(commitments[k])
+	}
+	return acc
 }
 
 func validateFaro(m *Manifest) error {
