@@ -35,6 +35,11 @@ import (
 	"github.com/felicabrera/agora/crypto/group"
 )
 
+// maxIndex is the largest authority index. The decryption proof context
+// encodes the index as a big-endian uint16 (Especificación Criptográfica,
+// section 2.4), so no share may be dealt beyond it.
+const maxIndex = 1<<16 - 1
+
 // Share is one authority's secret share x_i = f(i). Index is i (1-based; i=0 is
 // the secret itself and is never handed out).
 type Share struct {
@@ -73,6 +78,9 @@ func Deal(g group.Group, n, t int, rand io.Reader) (group.Scalar, []Share, error
 func SplitSecret(g group.Group, x group.Scalar, n, t int, rand io.Reader) ([]Share, error) {
 	if t < 1 || t > n {
 		return nil, fmt.Errorf("threshold: need 1 <= t <= n, got t=%d n=%d", t, n)
+	}
+	if n > maxIndex {
+		return nil, fmt.Errorf("threshold: at most %d authorities, got n=%d", maxIndex, n)
 	}
 	// coeffs[0] is the secret; the remaining t-1 are random.
 	coeffs := make([]group.Scalar, t)

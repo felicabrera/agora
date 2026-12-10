@@ -149,3 +149,12 @@ func TestCombineRejectsMalformedQuorums(t *testing.T) {
 		}
 	}
 }
+
+// TestSplitSecretRejectsIndicesBeyondUint16 checks the dealer never hands out
+// an index the proof context cannot encode.
+func TestSplitSecretRejectsIndicesBeyondUint16(t *testing.T) {
+	g := group.NewRistretto255()
+	if _, err := SplitSecret(g, g.ScalarFromUint64(1), maxIndex+1, 2, rand.Reader); err == nil {
+		t.Fatalf("SplitSecret accepted n=%d", maxIndex+1)
+	}
+}
