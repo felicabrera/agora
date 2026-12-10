@@ -114,6 +114,20 @@ sin red (Urna) implementan la misma interfaz de elegibilidad y consumo único. E
 del sistema pregunta "¿puede votar?" y "marcar como consumida", sin saber cuál de las
 tres hay detrás.
 
+**Identidad digital nacional (prevista, 10/12/2026).** Para clientes de Uruguay se suma
+una cuarta implementación: el votante remoto se identifica con ID Uruguay (cédula con
+lector o por proximidad, Identidad Digital Abitab o TuID) y la banca se habilita si el
+documento que devuelve ID Uruguay está en el padrón. No reemplaza al enlace con código,
+que sigue siendo el acceso por defecto. Reglas:
+
+- Los métodos de identificación aceptados y el nivel mínimo se declaran por elección en
+  el manifiesto, según el país de la organización. Nunca se eligen por la ubicación del
+  votante: alguien que está en otro país vota con los métodos de la elección.
+- Declararlos exige campos nuevos y por lo tanto una nueva versión del manifiesto.
+- Queda abierto si una entidad privada puede integrarse a ID Uruguay y con qué
+  condiciones, que se consultan a Agesic. También queda abierto el nivel mínimo por defecto
+  (intermedio o avanzado) y qué métodos de otros países se aceptan.
+
 **Consumo por banca.** Lo que se consume no es el votante sino la banca. Cada banca tiene
 en el padrón un titular y uno o más suplentes, y se consume una sola vez, vote el titular
 o un suplente. El reemplazo de un titular por un suplente se registra antes de que vote
