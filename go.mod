@@ -2,6 +2,8 @@ module github.com/felicabrera/agora
 
 go 1.26.12
 
-require github.com/gtank/ristretto255 v0.2.0
-
-require filippo.io/edwards25519 v1.2.0 // indirect
+require (
+	filippo.io/edwards25519 v1.2.0
+	github.com/gtank/ristretto255 v0.2.0
+	golang.org/x/text v0.41.0
+)
