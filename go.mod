@@ -1,6 +1,6 @@
 module github.com/felicabrera/agora
 
-go 1.26
+go 1.26.12
 
 require (
 	filippo.io/edwards25519 v1.2.0
