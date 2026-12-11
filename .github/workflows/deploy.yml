@@ -120,3 +120,23 @@ jobs:
           scp "${ssh_opts[@]}" "$vhost" "agora-deploy@$EDGE_HOST:$domain.conf.new"
           ssh "${ssh_opts[@]}" "agora-deploy@$EDGE_HOST" \
             "sudo -n /usr/local/sbin/agora-sync-nginx $domain; status=\$?; rm -f $domain.conf.new; exit \$status"
+
+      # Checks that the commit just built is the one answering. The container
+      # first, straight on the apps host: a failure there points at the build,
+      # not at the edge. Then the public domain, the whole path a visitor takes
+      # (Cloudflare, edge nginx, container); a Cloudflare challenge there is a
+      # warning, not a failure, see deploy/check-deploy.sh.
+      - name: Check the deployed commit
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          APPS_HOST: ${{ secrets.APPS_HOST }}
+          HOST_PORT: ${{ secrets.HOST_PORT }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          case "$REF_NAME" in
+            main) domain="agora.felicabrera.com" ;;
+            development) domain="agora-test.felicabrera.com" ;;
+            *) echo "unexpected ref: $REF_NAME" >&2; exit 1 ;;
+          esac
+          bash deploy/check-deploy.sh version "agora-api container" "http://$APPS_HOST:$HOST_PORT/health" "$COMMIT"
+          bash deploy/check-deploy.sh version "https://$domain/api/health" "https://$domain/api/health" "$COMMIT" --public
