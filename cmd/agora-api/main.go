@@ -79,7 +79,9 @@ func routes(logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if _, err := fmt.Fprintf(w, `{"status":"ok","build":%q}`+"\n", version.Read().String()); err != nil {
+		// Public, not String: the response leaves the host, and the Go version
+		// would tell anyone which standard-library vulnerabilities apply.
+		if _, err := fmt.Fprintf(w, `{"status":"ok","version":%q}`+"\n", version.Read().Public()); err != nil {
 			logger.Error("writing health response", "error", err)
 		}
 	})

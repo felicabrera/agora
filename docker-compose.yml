@@ -9,6 +9,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # The commit being deployed, set by the deploy workflow. Empty in a local
+      # `docker compose up`, where /health then reports "unknown".
+      args:
+        VCS_REVISION: ${VCS_REVISION:-}
     image: ${IMAGE_NAME:-agora-api}:latest
     container_name: ${CONTAINER_NAME:-agora-api}
     restart: unless-stopped
