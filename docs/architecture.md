@@ -124,9 +124,14 @@ que sigue siendo el acceso por defecto. Reglas:
   el manifiesto, según el país de la organización. Nunca se eligen por la ubicación del
   votante: alguien que está en otro país vota con los métodos de la elección.
 - Declararlos exige campos nuevos y por lo tanto una nueva versión del manifiesto.
-- Queda abierto si una entidad privada puede integrarse a ID Uruguay y con qué
-  condiciones, que se consultan a Agesic. También queda abierto el nivel mínimo por defecto
-  (intermedio o avanzado) y qué métodos de otros países se aceptan.
+- Respuesta de Agesic (tickets 421459 y 421524): da acceso al ambiente de testing, con
+  su documentación y cédulas de identidad espécimen para probar la autenticación con
+  certificado, pero hoy no está autorizada a dar altas en producción a privados. Por eso
+  ID Uruguay queda solo para pruebas y no se ofrece a clientes hasta que exista un camino
+  para producción. La integración de pruebas usa OpenID Connect.
+- Quedan abiertos el camino a producción, el nivel mínimo por defecto (intermedio o
+  avanzado) y qué métodos de otros países se aceptan; Agesic todavía no respondió esos dos
+  últimos puntos.
 
 **Consumo por banca.** Lo que se consume no es el votante sino la banca. Cada banca tiene
 en el padrón un titular y uno o más suplentes, y se consume una sola vez, vote el titular
