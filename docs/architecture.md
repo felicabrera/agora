@@ -128,7 +128,7 @@ que sigue siendo el acceso por defecto. Reglas:
   su documentación y cédulas de identidad espécimen para probar la autenticación con
   certificado, pero hoy no está autorizada a dar altas en producción a privados. Por eso
   ID Uruguay queda solo para pruebas y no se ofrece a clientes hasta que exista un camino
-  para producción. La integración de pruebas usa OpenID Connect.
+  para producción. Para las pruebas se propone OpenID Connect (pendiente de confirmar).
 - Quedan abiertos el camino a producción, el nivel mínimo por defecto (intermedio o
   avanzado) y qué métodos de otros países se aceptan; Agesic todavía no respondió esos dos
   últimos puntos.
