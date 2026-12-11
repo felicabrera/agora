@@ -52,6 +52,8 @@ jobs:
           HOST_PORT: ${{ secrets.HOST_PORT }}
           PROJECT_NAME: ${{ secrets.PROJECT_NAME }}
           HOST_BIND: 10.10.10.20
+          # The commit being built, linked into the binary and shown by /health.
+          VCS_REVISION: ${{ github.sha }}
         run: |
           docker compose -f "$RELEASE_DIR/docker-compose.yml" --project-directory "$RELEASE_DIR" \
             -p "$PROJECT_NAME" up -d --build --remove-orphans

@@ -1,9 +1,23 @@
 // Package version reports what this binary is.
 //
-// The values come from the Go toolchain's own VCS stamping rather than from
-// -ldflags, so they cannot be set to something the build did not actually come
-// from. For a system whose central claim is verifiability, a binary that can
-// state which commit produced it is the least it can do.
+// The revision is the commit the binary was built from. It comes from one of two
+// places, in this order:
+//
+//  1. The Go toolchain's own VCS stamping (vcs.revision), present when the build
+//     ran inside a git checkout, as `go build` and `make build` do locally.
+//  2. The revision the deploy pipeline links in with -ldflags -X, because the
+//     container build has no .git: the deploy copies the source without it and
+//     .dockerignore excludes it. The pipeline passes github.sha, the commit it
+//     checked out and is building, so the value names the source that was
+//     actually compiled. Anything that is not a full 40-character lowercase hex
+//     commit hash is discarded and the revision reads "unknown".
+//
+// What is published and what is not. Public is the only form that leaves the
+// process over the network (the /health endpoint): the short commit, enough to
+// tell which build runs in test and in production and to find it in git. The Go
+// toolchain version is deliberately left out of it, because it tells anyone who
+// asks which standard-library vulnerabilities the server still carries. It stays
+// in String, for the startup log and --version, which are read on the host.
 package version
 
 import (
@@ -12,6 +26,17 @@ import (
 	"runtime/debug"
 )
 
+// revision is set at link time by the deploy pipeline:
+//
+//	-ldflags "-X github.com/felicabrera/agora/internal/version.revision=<sha>"
+//
+// It is a var, not a const, because -X can only set package-level string vars.
+var revision string
+
+// shortLen is the length of the commit shown publicly. Twelve hex digits are
+// unambiguous in a repository of any realistic size and still short to read.
+const shortLen = 12
+
 // Info describes the running binary.
 type Info struct {
 	Revision  string
@@ -19,25 +44,59 @@ type Info struct {
 	GoVersion string
 }
 
-// Read returns the build information stamped into this binary.
+// Read returns the build information of this binary.
 func Read() Info {
+	return read(debug.ReadBuildInfo)
+}
+
+func read(buildInfo func() (*debug.BuildInfo, bool)) Info {
 	info := Info{Revision: "unknown", GoVersion: runtime.Version()}
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return info
-	}
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			info.Revision = s.Value
-		case "vcs.modified":
-			info.Modified = s.Value == "true"
+	if bi, ok := buildInfo(); ok {
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				info.Revision = s.Value
+			case "vcs.modified":
+				info.Modified = s.Value == "true"
+			}
 		}
+	}
+	if info.Revision == "unknown" && isCommitHash(revision) {
+		info.Revision = revision
 	}
 	return info
 }
 
-// String renders the build information for --version output and logs.
+// isCommitHash reports whether s is a full SHA-1 git commit hash in lowercase
+// hex, the form github.sha takes.
+func isCommitHash(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Public renders the build for responses that leave the host: the short commit,
+// with "-dirty" if the working tree had uncommitted changes, and never the Go
+// version.
+func (i Info) Public() string {
+	rev := i.Revision
+	if len(rev) > shortLen {
+		rev = rev[:shortLen]
+	}
+	if i.Modified {
+		rev += "-dirty"
+	}
+	return rev
+}
+
+// String renders the full build information for --version and the startup log,
+// which are read on the host: the full commit and the Go version.
 func (i Info) String() string {
 	rev := i.Revision
 	if i.Modified {
