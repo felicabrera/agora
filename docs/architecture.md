@@ -116,8 +116,9 @@ tres hay detrás.
 
 **Identidad digital nacional (prevista, 10/12/2026).** Para clientes de Uruguay se suma
 una cuarta implementación: el votante remoto se identifica con ID Uruguay (cédula con
-lector o por proximidad, Identidad Digital Abitab o TuID) y la banca se habilita si el
-documento que devuelve ID Uruguay está en el padrón. No reemplaza al enlace con código,
+lector o por proximidad, Identidad Digital Abitab o TuID) y la banca se habilita si los
+datos que devuelve ID Uruguay (documento y nombre) coinciden con una persona habilitada en
+el padrón de esa elección. ID Uruguay solo valida la identidad: sus datos no se guardan. No reemplaza al enlace con código,
 que sigue siendo el acceso por defecto. Reglas:
 
 - Los métodos de identificación aceptados y el nivel mínimo se declaran por elección en
