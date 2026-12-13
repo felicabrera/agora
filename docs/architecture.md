@@ -98,16 +98,23 @@ urna:
   sesión queda sin par y la mesa pasa a la comisión, como en el punto siguiente.
 - La hora se controla solo en la apertura y en el cierre. La urna mide la diferencia entre
   su reloj y el del servidor al aprovisionarse y al entregar el lote, y guarda las dos
-  mediciones firmadas en el diario (decisión 7). La ingesta corrige la hora de la apertura
-  y del cierre con la deriva medida y las acepta si quedan dentro de la sesión declarada,
-  con 5 minutos de tolerancia. Si falta la medición de entrega (por ejemplo, en la copia
-  del diario que trae una urna de reserva), corrige con la medición de la provisión, que
-  está firmada en el mismo diario; la ventana de 14 días para aprovisionar (decisión 7)
-  acota la deriva acumulada desde entonces. Solo si faltan las dos mediciones aplica la
-  tolerancia sin corregir.
-- Si la hora corregida queda fuera de la tolerancia, o si hay un voto fuera de un par de
-  apertura y cierre, la ingesta no rechaza ni acepta el lote: la mesa pasa a la comisión
-  electoral con la evidencia (diario, mediciones y actas), igual que en la decisión 3. La
+  mediciones firmadas en el diario, cada una con su incertidumbre (la mitad del tiempo de
+  ida y vuelta de la medición, decisión 7). La ingesta corrige la hora de la apertura y
+  del cierre con la medición más cercana a esa hora; si falta la de entrega (por ejemplo,
+  en la copia del diario que trae una urna de reserva), usa la de la provisión, que está
+  firmada en el mismo diario.
+- La corrección tiene una cota de error: la incertidumbre de la medición usada más la
+  deriva máxima del reloj de la urna (decisión 7) por el tiempo entre esa hora y la
+  medición más cercana. La ingesta acepta la hora corregida solo si, sumando y restando la
+  cota, queda dentro de la sesión declarada con 5 minutos de tolerancia. La ventana de 14
+  días para aprovisionar limita cuánto puede crecer la cota: con la deriva máxima de 200
+  ppm son unos 4 minutos si solo está la medición de la provisión, y unos 2 si están las
+  dos. Sin la medición de la provisión la urna no abre, así que un diario sin ninguna
+  medición no se corrige: la mesa pasa a la comisión.
+- Si la hora corregida, con su cota de error, no queda dentro de la tolerancia, o si hay un
+  voto fuera de un par de apertura y cierre, la ingesta no rechaza ni acepta el lote: la
+  mesa pasa a la comisión electoral con la evidencia (diario, mediciones y actas), igual
+  que en la decisión 3. La
   comisión valida la mesa, deja fuera del cómputo las papeletas fuera de sesión (el diario
   las identifica sin revelar su contenido) o la anula, según su reglamento. El cierre no
   termina mientras haya una mesa sin resolver, y la resolución se publica.
@@ -167,15 +174,27 @@ controla la ingesta (decisión 2), y la de su escritura, que puede ser hasta 5 m
 posterior.
 
 **Corte de energía en la urna.** Al reiniciar, la urna compara los dos diarios antes de
-habilitar a nadie. Si la última entrada está en un solo disco, el comprobante no se
-imprimió, porque se imprime después de sincronizar los dos, y ese voto no cuenta: la urna
-copia la entrada al otro disco para que los dos diarios vuelvan a coincidir y escribe en
-los dos un registro de anulación. La banca no se consume, igual que en una habilitación
-sin voto registrado, y el votante puede votar de nuevo; la ingesta deja la papeleta anulada
-fuera del cómputo. Si la entrada está en los dos discos, el voto cuenta y la banca queda
-consumida; si el corte impidió imprimir el comprobante, la urna lo imprime antes de seguir
-y la mesa lo registra en el acta. Cualquier otra diferencia entre los diarios detiene la
-emisión y la mesa sigue con el reemplazo o la contingencia de la decisión 3.
+habilitar a nadie. Un voto cuenta solo si su entrada está en los dos discos y ninguno de
+los dos tiene una anulación de esa entrada.
+
+- Si la última entrada de voto está en un solo disco, el comprobante no se imprimió,
+  porque se imprime después de sincronizar los dos, y ese voto no cuenta. La urna escribe
+  primero el registro de anulación en ese mismo disco, encadenado después del voto, y lo
+  sincroniza. Recién después copia el voto y la anulación al otro disco, en ese orden, y
+  sincroniza.
+- Si un disco tiene una anulación que el otro no tiene, la urna copia al otro disco lo
+  que le falte, el voto y la anulación en ese orden. Es una recuperación que un corte
+  anterior dejó a medias.
+
+Con este orden, un segundo corte en cualquier momento de la recuperación deja el voto
+anulado: o la anulación todavía no se escribió y el voto sigue en un solo disco, o la
+anulación ya está en el disco del voto y la recuperación siguiente la copia. Un voto en
+los dos discos sin anulación solo puede venir de un consumo normal. En el voto anulado la
+banca no se consume, igual que en una habilitación sin voto registrado, y el votante puede
+votar de nuevo; la ingesta deja la papeleta anulada fuera del cómputo. Si el voto cuenta y
+el corte impidió imprimir el comprobante, la urna lo imprime antes de seguir y la mesa lo
+registra en el acta. Cualquier otra diferencia entre los diarios detiene la emisión y la
+mesa sigue con el reemplazo o la contingencia de la decisión 3.
 
 **Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
 canal: remoto, o una mesa presencial concreta. Titular y suplentes de una banca votan por
@@ -299,10 +318,16 @@ La urna habla con los servidores solo por dos operaciones:
    descarga del manifiesto, de la clave pública de la elección, del padrón por banca de
    sus mesas y de sus sesiones, o de su recorrido si es itinerante (decisión 6). La urna
    mide la diferencia entre su reloj y el del servidor y guarda la medición firmada en el
-   diario (decisión 2). Se aprovisiona dentro de los 14 días previos al fin de su última
-   sesión o de su recorrido; si no, no abre.
+   diario, con su incertidumbre (decisión 2). Sin esa medición no abre. Se aprovisiona
+   dentro de los 14 días previos al fin de su última sesión o de su recorrido; si no, no
+   abre.
 2. **Entrega del lote**, al cierre, firmado y por TLS mutuo, con la segunda medición del
    reloj, firmada y guardada en el diario igual que la primera.
+
+El reloj de la urna tiene una deriva máxima declarada en el perfil del hardware, que la
+ingesta usa para la cota de error de la decisión 2. Mientras no haya un valor medido en
+banco para la plataforma, se usa 200 ppm (unos 17 segundos por día), el peor caso de un
+reloj de cristal típico en todo el rango de temperatura.
 
 En el hardware real la clave de firma de la urna se genera y queda en el TPM, y no sale
 de él (documento de la urna, secciones 2.2 y 3.4). Su algoritmo es una decisión abierta
@@ -368,10 +393,16 @@ todo el padrón de esas mesas, porque salen del manifiesto y no del estado de co
 Una celda de las métricas se suprime si tiene menos de 5 votantes o menos de 5
 habilitados que no votaron, para que no se pueda inferir quién votó ni quién no. Los
 totales y subtotales se muestran solo si no permiten despejar una celda suprimida por
-resta (supresión secundaria). Lo mismo vale entre cortes sucesivos: cada celda, total y
-subtotal se actualiza solo si cambió en 5 o más desde el último corte publicado; si no, el
-corte nuevo repite el valor anterior. Así la resta entre dos cortes nunca aísla a menos de 5
-votantes, y la supresión secundaria se controla también contra el corte anterior. En la
+resta (supresión secundaria). Lo mismo vale entre cortes sucesivos: cada celda se actualiza
+solo si cambió en 5 o más desde el último corte publicado; si no, el corte nuevo repite el
+valor anterior. Un subtotal o total, además, se actualiza solo si lo que no explican sus
+partes tal como se publican en ese corte (contando las que repiten un valor anterior y las
+suprimidas) es 0 o 5 o más; si no, también repite su valor anterior. La regla se aplica de
+abajo hacia arriba, de las celdas a los subtotales y al total. Por ejemplo, con dos mesas de
+20 habilitados, si el corte anterior publicó A=5, B=5 y total 10, y ahora A tiene 10 y B 6,
+el corte nuevo publica A=10, repite B=5 y repite el total 10, porque un total de 16 dejaría
+despejar que votó una persona de B. Así ninguna resta entre totales y desgloses, de un corte
+o entre cortes, aísla a menos de 5 votantes. En la
 práctica, una mesa o canal con menos de 10 habilitados nunca muestra desglose durante la
 votación. Esta regla vale para las métricas
 en vivo; el total de votantes por mesa en el escrutinio se publica según el reglamento de
@@ -413,8 +444,8 @@ Reglas generales, que valen para todo el código:
 | C-14 | Original, copia y reenvío de un lote al mismo tiempo. | Bloqueo por mesa con máquina de estados; el reenvío es idempotente por el hash del lote. | `internal/batch` |
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
-| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; al reiniciar, una entrada que está en un solo disco se copia al otro y se anula sin consumir la banca; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
-| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; un valor se actualiza solo si cambió en 5 o más desde el corte anterior (decisión 9). | `internal/httpapi`, `internal/storage` |
+| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; al reiniciar, una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
+| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; una celda se actualiza solo si cambió en 5 o más desde el corte anterior, y un total o subtotal solo si lo que no explican sus partes publicadas es 0 o 5 o más (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
 un canal" (decisión 3) hace que los conjuntos de bancas de cada canal sean disjuntos, así
@@ -607,7 +638,8 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 7. Medición del reloj en la provisión y en la entrega, ventana de 14 días para
    aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión,
    conciliación de los dos diarios al reiniciar tras un corte de energía, y
-   pruebas de C-14 a C-17 y de la deriva del reloj (`cmd/agora-urna`, `internal/httpapi`,
+   pruebas de C-14 a C-17, de la deriva del reloj con su cota de error y de un segundo corte
+   durante la recuperación (`cmd/agora-urna`, `internal/httpapi`,
    `internal/batch`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
