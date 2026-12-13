@@ -333,9 +333,12 @@ La urna habla con los servidores solo por dos operaciones:
    dentro de los 14 días previos al fin de su última sesión o de su recorrido; si no, no
    abre. Como la provisión tiene que ser antes de la primera sesión, todas las sesiones de
    la urna quedan dentro de esos 14 días y la cota de la decisión 2 vale para cada una. Un
-   recorrido de más de 14 días no se puede cargar en una sola urna: se divide en recorridos
-   con urnas distintas, o se aprovisiona de nuevo entre tramos, y cada tramo tiene su
-   propio par de mediciones.
+   recorrido de más de 14 días no entra en una sola provisión. Si las mismas mesas siguen
+   en los tramos siguientes, se aprovisiona de nuevo la misma urna entre tramos, y conserva
+   su diario y el consumo de bancas. Si no, se divide en recorridos con mesas distintas,
+   cada una con su propia urna, porque cada mesa tiene una sola urna asignada. Una mesa
+   solo pasa a otra urna como reemplazo por falla, con las reglas de las urnas de reserva.
+   En los dos casos cada tramo queda entre dos mediciones del reloj.
 2. **Entrega del lote**, al cierre, firmado y por TLS mutuo, con la segunda medición del
    reloj, firmada y guardada en el diario igual que la primera.
 
