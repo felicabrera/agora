@@ -393,17 +393,20 @@ todo el padrón de esas mesas, porque salen del manifiesto y no del estado de co
 Una celda de las métricas se suprime si tiene menos de 5 votantes o menos de 5
 habilitados que no votaron, para que no se pueda inferir quién votó ni quién no. Los
 totales y subtotales se muestran solo si no permiten despejar una celda suprimida por
-resta (supresión secundaria). Lo mismo vale entre cortes sucesivos: cada celda se actualiza
-solo si cambió en 5 o más desde el último corte publicado; si no, el corte nuevo repite el
-valor anterior. Un subtotal o total, además, se actualiza solo si lo que no explican sus
-partes tal como se publican en ese corte (contando las que repiten un valor anterior y las
-suprimidas) es 0 o 5 o más; si no, también repite su valor anterior. La regla se aplica de
-abajo hacia arriba, de las celdas a los subtotales y al total. Por ejemplo, con dos mesas de
-20 habilitados, si el corte anterior publicó A=5, B=5 y total 10, y ahora A tiene 10 y B 6,
-el corte nuevo publica A=10, repite B=5 y repite el total 10, porque un total de 16 dejaría
-despejar que votó una persona de B. Así ninguna resta entre totales y desgloses, de un corte
-o entre cortes, aísla a menos de 5 votantes. En la
-práctica, una mesa o canal con menos de 10 habilitados nunca muestra desglose durante la
+resta (supresión secundaria). Lo mismo vale entre cortes sucesivos. Cada celda tiene un
+valor vigente, que pasa al valor real solo si este cambió en 5 o más desde el último corte
+publicado; si no, el corte nuevo repite el valor vigente. Los subtotales y el total no se
+calculan con el conteo real: son la suma de los valores vigentes de sus partes, también de
+las suprimidas, que tienen valor vigente aunque no se muestre. La supresión primaria y la
+secundaria se aplican sobre los valores vigentes. Así un total nunca dice nada que sus
+partes no digan, y la diferencia de cualquier valor entre dos cortes es una suma de cambios
+de 5 o más. Por ejemplo, con tres mesas de 20 habilitados, si el corte anterior publicó
+A=5, B=5, C=5 y total 15, y ahora A tiene 10, B 6 y C 9, el corte nuevo publica A=10,
+repite B=5 y C=5 y publica total 20, la suma de lo publicado, aunque el real sea 25. Un
+total real dejaría despejar que B y C sumaron entre 1 y 4 votantes cada una. El costo es
+que el total en vivo puede quedar hasta 4 votantes por celda detrás del real. Así ninguna
+resta entre totales y desgloses, de un corte o entre cortes, aísla a menos de 5 votantes.
+En la práctica, una mesa o canal con menos de 10 habilitados nunca muestra desglose durante la
 votación. Esta regla vale para las métricas
 en vivo; el total de votantes por mesa en el escrutinio se publica según el reglamento de
 cada organización, como en un acta en papel. Las métricas nunca exponen el contenido del
@@ -445,7 +448,7 @@ Reglas generales, que valen para todo el código:
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
 | C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; al reiniciar, una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
-| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; una celda se actualiza solo si cambió en 5 o más desde el corte anterior, y un total o subtotal solo si lo que no explican sus partes publicadas es 0 o 5 o más (decisión 9). | `internal/httpapi`, `internal/storage` |
+| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; una celda se actualiza solo si cambió en 5 o más desde el corte anterior, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
 un canal" (decisión 3) hace que los conjuntos de bancas de cada canal sean disjuntos, así
