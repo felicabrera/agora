@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 #
 # Root-owned wrapper that publishes the agora vhosts on the edge host. The
-# agora-deploy user may sudo only this file, with one of the two domains
-# below as the single argument. It must never be writable by that user.
+# agora-deploy user may sudo only this file, with one of the domains listed in
+# /etc/agora-sync-nginx.conf as the single argument. It must never be writable
+# by that user.
+#
+# /etc/agora-sync-nginx.conf holds the internal topology, which is kept out of
+# the public repository: one line per allowed domain with the only upstream its
+# vhost may proxy to, for example
+#
+#   agora.felicabrera.com <apps host address>:<prod port>
+#   agora-test.felicabrera.com <apps host address>:<test port>
+#
+# It must be a regular file owned by root and not writable by group or others,
+# since it decides where nginx forwards traffic.
 #
 # The staged file belongs to the unprivileged user, so it is treated as
 # untrusted: read once without following symlinks, size-limited, and checked
@@ -10,12 +21,25 @@
 
 set -euo pipefail
 
+CONF=/etc/agora-sync-nginx.conf
+
 DOMAIN="${1:-}"
-case "$DOMAIN" in
-	agora.felicabrera.com) PORTS='28080' ;;
-	agora-test.felicabrera.com) PORTS='28081' ;;
-	*) echo "::error::domain not allowed: $DOMAIN"; exit 1 ;;
-esac
+[[ $DOMAIN =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || { echo "::error::domain not allowed: $DOMAIN"; exit 1; }
+
+[ -f "$CONF" ] && [ ! -L "$CONF" ] || { echo "::error::$CONF is missing or not a regular file."; exit 1; }
+[ "$(stat -c %u "$CONF")" -eq 0 ] || { echo "::error::$CONF is not owned by root."; exit 1; }
+(( (8#$(stat -c %a "$CONF")) & 8#022 )) && { echo "::error::$CONF is writable by group or others."; exit 1; }
+
+UPSTREAM=""
+while read -r conf_domain conf_upstream extra || [ -n "$conf_domain" ]; do
+	[[ -z $conf_domain || $conf_domain == \#* ]] && continue
+	[ -z "${extra:-}" ] || { echo "::error::$CONF: malformed line for $conf_domain."; exit 1; }
+	[ "$conf_domain" = "$DOMAIN" ] && UPSTREAM="$conf_upstream"
+done < "$CONF"
+[ -n "$UPSTREAM" ] || { echo "::error::domain not allowed: $DOMAIN"; exit 1; }
+[[ $UPSTREAM =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$ ]] \
+	|| { echo "::error::$CONF: upstream for $DOMAIN is not <IPv4>:<port>."; exit 1; }
+UPSTREAM_RE="${UPSTREAM//./\\.}"
 
 STAGED=/home/agora-deploy/$DOMAIN.conf.new
 TARGET=/etc/nginx/sites-available/$DOMAIN.conf
@@ -75,7 +99,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 	[[ $line == 'ssl_session_cache shared:SSL:10m;' ]] && continue
 	[[ $line == 'ssl_session_timeout 1d;' ]] && continue
 	[[ $line == 'server_tokens off;' ]] && continue
-	[[ $line =~ ^proxy_pass\ http://10\.10\.10\.20:($PORTS)(/|/health)?\;$ ]] && continue
+	[[ $line =~ ^proxy_pass\ http://${UPSTREAM_RE}(/|/health)?\;$ ]] && continue
 	[[ $line == 'proxy_http_version 1.1;' ]] && continue
 	[[ $line =~ ^proxy_(connect|read|send)_timeout\ [0-9]+s\;$ ]] && continue
 	[[ $line =~ ^client_max_body_size\ [0-9]+m\;$ ]] && continue
