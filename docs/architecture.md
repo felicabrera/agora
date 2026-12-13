@@ -331,7 +331,11 @@ La urna habla con los servidores solo por dos operaciones:
    mide la diferencia entre su reloj y el del servidor y guarda la medición firmada en el
    diario, con su incertidumbre (decisión 2). Sin esa medición no abre. Se aprovisiona
    dentro de los 14 días previos al fin de su última sesión o de su recorrido; si no, no
-   abre.
+   abre. Como la provisión tiene que ser antes de la primera sesión, todas las sesiones de
+   la urna quedan dentro de esos 14 días y la cota de la decisión 2 vale para cada una. Un
+   recorrido de más de 14 días no se puede cargar en una sola urna: se divide en recorridos
+   con urnas distintas, o se aprovisiona de nuevo entre tramos, y cada tramo tiene su
+   propio par de mediciones.
 2. **Entrega del lote**, al cierre, firmado y por TLS mutuo, con la segunda medición del
    reloj, firmada y guardada en el diario igual que la primera.
 
@@ -410,31 +414,35 @@ Una celda de las métricas se suprime si tiene menos de 5 votantes o menos de 5
 habilitados que no votaron, para que no se pueda inferir quién votó ni quién no. Los
 totales y subtotales se muestran solo si no permiten despejar una celda suprimida por
 resta (supresión secundaria). Lo mismo vale entre cortes sucesivos, que se toman a horas
-fijas, uno por hora. Cada celda tiene un valor vigente, que pasa al valor real solo si en
-el último intervalo entre cortes votaron 5 o más de sus habilitados, es decir, si el valor
-real cambió en 5 o más desde el valor real del corte anterior, se haya publicado o no; si
-no, el corte nuevo repite el valor vigente. No alcanza con comparar contra el último valor
-publicado: con 20 habilitados y valores reales de 5, 9 y 10 en tres cortes, esa
-comparación publicaría 5, 5 y 10, y si solo Alicia podía votar entre los dos últimos
-cortes, el salto delataría que votó. Con la regla del intervalo, el tercer corte repite 5.
-Los subtotales y el total no se
+fijas, uno por hora. Cada celda tiene un valor vigente, que no es el conteo real sino la
+suma de los votos de las franjas en que votaron 5 o más de sus habilitados. En cada corte,
+si en la última franja (desde el corte anterior) votaron 5 o más, el valor vigente sube
+exactamente en esa cantidad; si votaron menos de 5, no cambia, y esos votos no se
+publican en vivo nunca, ni sumados con los de una franja posterior: quedan solo en el
+total del escrutinio. Así cada salto publicado es el conteo de una sola franja con 5 o
+más votos, y un salto nunca delata a quien votó en una franja en la que podían votar menos
+de 5. Las dos reglas más simples fallan: comparar contra el último valor publicado, con 20
+habilitados y valores reales de 5, 9 y 10, publica 5, 5 y 10, y si solo Alicia podía
+votar en la última franja el salto la delata; publicar el valor real cuando la última
+franja trae 5 o más, con valores reales de 5, 6 y 11 donde solo Alicia podía votar en la
+segunda franja, publica 5, 5 y 11, y el 11 la delata. Con el valor vigente se publica 5,
+5 y 10. Los subtotales y el total no se
 calculan con el conteo real: son la suma de los valores vigentes de sus partes, también de
 las suprimidas, que tienen valor vigente aunque no se muestre. La supresión primaria y la
 secundaria se aplican sobre los valores vigentes. Así un total nunca dice nada que sus
-partes no digan, y todo salto de un valor publicado implica que en el último intervalo
-votaron al menos 5 personas de esa celda: un salto nunca delata a quien votó en un
-intervalo en el que podían votar menos de 5. Por ejemplo, con tres mesas de 20
-habilitados, si en el corte anterior A, B y C tenían 5 votantes reales cada una y se
-publicaron así, con total 15, y ahora A tiene 10, B 6 y C 9, el corte nuevo publica A=10,
-repite B=5 y C=5 y publica total 20, la suma de lo publicado, aunque el real sea 25. Un
-total real dejaría despejar que B y C sumaron entre 1 y 4 votantes cada una. El costo es
-que una celda donde votan menos de 5 por hora queda quieta en vivo, aunque sume votos, hasta
-que un intervalo traiga 5 o más, y el total queda atrás del real en esa misma medida. Así
+partes no digan. Por ejemplo, con tres mesas de 20 habilitados, si el corte anterior
+publicó A=5, B=5 y C=5, con total 15, y en la última franja votaron 5 en A, 1 en B y 4 en
+C, el corte nuevo publica A=10, repite B=5 y C=5 y publica total 20, la suma de lo
+publicado, aunque el real sea 25. Un total real dejaría despejar que B y C sumaron entre 1
+y 4 votantes cada una. El costo es que los votos de las franjas con menos de 5 no se ven
+en vivo, así que el valor vigente queda atrás del real, sin límite fijo, y la diferencia
+solo aparece en el escrutinio. Así
 ninguna resta entre totales y desgloses, de un corte o entre cortes, aísla a menos de 5
 votantes. La regla cubre las métricas en vivo entre sí. El total por mesa del escrutinio,
-combinado con el último corte en vivo, dice cuántos votaron después de ese corte, como una
-planilla de participación por hora en una elección en papel: quien sepa por fuera que en
-ese tramo solo podía votar una persona lo puede deducir. Evitar también eso pide agregar
+combinado con el último corte en vivo, dice cuántos votos no se publicaron en vivo (los
+de franjas con menos de 5 y los posteriores al último corte), como una planilla de
+participación por hora en una elección en papel: quien sepa por fuera que en todas esas
+franjas solo podía votar una persona lo puede deducir. Evitar también eso pide agregar
 ruido a los conteos (privacidad diferencial), que queda fuera de Lite y Pro.
 En la práctica, una mesa o canal con menos de 10 habilitados nunca muestra desglose durante la
 votación. Esta regla vale para las métricas
@@ -481,7 +489,7 @@ Reglas generales, que valen para todo el código:
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
 | C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; un comprobante rechazado anula la entrada en los dos discos y libera la banca; al reiniciar, una última entrada que cuenta sin confirmación se reimprime para que el votante la confirme o la rechace; una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
-| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; una celda se actualiza solo si su valor real cambió en 5 o más desde el valor real del corte anterior, publicado o no, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
+| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; el valor vigente de una celda sube solo en el conteo de la última franja, si esa franja trae 5 o más votos, y los votos de franjas con menos de 5 no se publican en vivo, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
 un canal" (decisión 3) hace que los conjuntos de bancas de cada canal sean disjuntos, así
