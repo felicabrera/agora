@@ -88,12 +88,23 @@ urna:
 - Un voto está en sesión por su lugar en el diario y no por su hora. Vale si está entre el
   registro de apertura y el de cierre de una sesión declarada, dentro de la cadena de
   hashes. La hora de cada voto es informativa.
+- Si la urna se reemplaza en el medio de una sesión (decisión 3), el par de apertura y
+  cierre abarca toda la cadena de diarios de la mesa: la apertura está en el diario de la
+  urna donde empezó la sesión y el cierre en el de la urna que la terminó. El registro de
+  cierre por reemplazo cierra el diario de la urna anterior, no la sesión. Los votos de
+  ese diario quedan en sesión por el cierre que escribe la urna de reserva, así que la
+  ingesta deja en espera el lote de la urna anterior hasta tener el diario de la cadena que
+  trae ese cierre. Si al cierre de la elección ningún lote ni copia trae ese cierre, la
+  sesión queda sin par y la mesa pasa a la comisión, como en el punto siguiente.
 - La hora se controla solo en la apertura y en el cierre. La urna mide la diferencia entre
   su reloj y el del servidor al aprovisionarse y al entregar el lote, y guarda las dos
   mediciones firmadas en el diario (decisión 7). La ingesta corrige la hora de la apertura
   y del cierre con la deriva medida y las acepta si quedan dentro de la sesión declarada,
   con 5 minutos de tolerancia. Si falta la medición de entrega (por ejemplo, en la copia
-  del diario que trae una urna de reserva), aplica la tolerancia sin corregir.
+  del diario que trae una urna de reserva), corrige con la medición de la provisión, que
+  está firmada en el mismo diario; la ventana de 14 días para aprovisionar (decisión 7)
+  acota la deriva acumulada desde entonces. Solo si faltan las dos mediciones aplica la
+  tolerancia sin corregir.
 - Si la hora corregida queda fuera de la tolerancia, o si hay un voto fuera de un par de
   apertura y cierre, la ingesta no rechaza ni acepta el lote: la mesa pasa a la comisión
   electoral con la evidencia (diario, mediciones y actas), igual que en la decisión 3. La
@@ -148,6 +159,23 @@ voto habilitado antes del fin puede terminar; si a los 5 minutos del fin no term
 habilitación se cancela sin consumir la banca y la cancelación queda en el diario. Un solo
 hilo consume la banca y registra el voto en una misma entrada del diario, que se sincroniza
 en los dos discos antes de imprimir el comprobante.
+
+El registro de cierre de la sesión se escribe después de que termina, o se cancela a los 5
+minutos, el último voto habilitado antes del fin, así que esos votos quedan dentro del par
+de la sesión. El registro guarda dos horas: la del fin de las habilitaciones, que es la que
+controla la ingesta (decisión 2), y la de su escritura, que puede ser hasta 5 minutos
+posterior.
+
+**Corte de energía en la urna.** Al reiniciar, la urna compara los dos diarios antes de
+habilitar a nadie. Si la última entrada está en un solo disco, el comprobante no se
+imprimió, porque se imprime después de sincronizar los dos, y ese voto no cuenta: la urna
+copia la entrada al otro disco para que los dos diarios vuelvan a coincidir y escribe en
+los dos un registro de anulación. La banca no se consume, igual que en una habilitación
+sin voto registrado, y el votante puede votar de nuevo; la ingesta deja la papeleta anulada
+fuera del cómputo. Si la entrada está en los dos discos, el voto cuenta y la banca queda
+consumida; si el corte impidió imprimir el comprobante, la urna lo imprime antes de seguir
+y la mesa lo registra en el acta. Cualquier otra diferencia entre los diarios detiene la
+emisión y la mesa sigue con el reemplazo o la contingencia de la decisión 3.
 
 **Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
 canal: remoto, o una mesa presencial concreta. Titular y suplentes de una banca votan por
@@ -340,8 +368,12 @@ todo el padrón de esas mesas, porque salen del manifiesto y no del estado de co
 Una celda de las métricas se suprime si tiene menos de 5 votantes o menos de 5
 habilitados que no votaron, para que no se pueda inferir quién votó ni quién no. Los
 totales y subtotales se muestran solo si no permiten despejar una celda suprimida por
-resta (supresión secundaria). En la práctica, una mesa o canal con menos de 10
-habilitados nunca muestra desglose durante la votación. Esta regla vale para las métricas
+resta (supresión secundaria). Lo mismo vale entre cortes sucesivos: cada celda, total y
+subtotal se actualiza solo si cambió en 5 o más desde el último corte publicado; si no, el
+corte nuevo repite el valor anterior. Así la resta entre dos cortes nunca aísla a menos de 5
+votantes, y la supresión secundaria se controla también contra el corte anterior. En la
+práctica, una mesa o canal con menos de 10 habilitados nunca muestra desglose durante la
+votación. Esta regla vale para las métricas
 en vivo; el total de votantes por mesa en el escrutinio se publica según el reglamento de
 cada organización, como en un acta en papel. Las métricas nunca exponen el contenido del
 voto ni el orden de emisión.
@@ -381,8 +413,8 @@ Reglas generales, que valen para todo el código:
 | C-14 | Original, copia y reenvío de un lote al mismo tiempo. | Bloqueo por mesa con máquina de estados; el reenvío es idempotente por el hash del lote. | `internal/batch` |
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
-| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; fin de sesión con la cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
-| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea. | `internal/httpapi`, `internal/storage` |
+| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; al reiniciar, una entrada que está en un solo disco se copia al otro y se anula sin consumir la banca; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
+| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; un valor se actualiza solo si cambió en 5 o más desde el corte anterior (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
 un canal" (decisión 3) hace que los conjuntos de bancas de cada canal sean disjuntos, así
@@ -521,8 +553,8 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 4. Cliente de FARO con verificación de checkpoints e inclusión, y acuse pendiente
    (`internal/faro`).
 5. Registro de las métricas de participación agregadas en el servidor (mesa, sesión, canal
-   y franja de una hora), con supresión de celdas y de complementos menores a 5, sin
-   vínculo con la papeleta (`internal/httpapi`, `internal/storage`).
+   y franja de una hora), con supresión de celdas y de complementos menores a 5 y de
+   cambios menores a 5 entre cortes, sin vínculo con la papeleta (`internal/httpapi`, `internal/storage`).
 6. Pruebas de concurrencia de C-01 a C-13 con `go test -race` y pruebas de estrés contra
    PostgreSQL real (sección "Concurrencia y condiciones de carrera", en el paquete de
    cada fila).
@@ -573,7 +605,8 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    que llega después del cierre) y flujo de la comisión electoral (`cmd/agora-urna`,
    `internal/batch`, `internal/election`).
 7. Medición del reloj en la provisión y en la entrega, ventana de 14 días para
-   aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión, y
+   aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión,
+   conciliación de los dos diarios al reiniciar tras un corte de energía, y
    pruebas de C-14 a C-17 y de la deriva del reloj (`cmd/agora-urna`, `internal/httpapi`,
    `internal/batch`).
 
