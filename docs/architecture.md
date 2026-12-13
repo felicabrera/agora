@@ -167,6 +167,15 @@ habilitación se cancela sin consumir la banca y la cancelación queda en el dia
 hilo consume la banca y registra el voto en una misma entrada del diario, que se sincroniza
 en los dos discos antes de imprimir el comprobante.
 
+El votante revisa el comprobante por la ventana de la impresora y lo confirma o lo rechaza.
+Si lo rechaza, la urna escribe una anulación de esa entrada en los dos discos, la banca no
+se consume, el papel queda anulado bajo custodia de la mesa y el votante vota de nuevo; la
+mesa registra el rechazo en el acta. Después del fin de la sesión, el voto nuevo tiene que
+terminar dentro de los mismos 5 minutos de la habilitación. Si lo confirma, la urna registra la confirmación y el
+depósito del papel en el diario y recién entonces habilita al siguiente. La confirmación no
+decide el conteo: el voto cuenta desde que su entrada está en los dos discos sin anulación,
+y la confirmación sirve para conciliar el diario con los papeles de la urna.
+
 El registro de cierre de la sesión se escribe después de que termina, o se cancela a los 5
 minutos, el último voto habilitado antes del fin, así que esos votos quedan dentro del par
 de la sesión. El registro guarda dos horas: la del fin de las habilitaciones, que es la que
@@ -191,9 +200,11 @@ anulado: o la anulación todavía no se escribió y el voto sigue en un solo dis
 anulación ya está en el disco del voto y la recuperación siguiente la copia. Un voto en
 los dos discos sin anulación solo puede venir de un consumo normal. En el voto anulado la
 banca no se consume, igual que en una habilitación sin voto registrado, y el votante puede
-votar de nuevo; la ingesta deja la papeleta anulada fuera del cómputo. Si el voto cuenta y
-el corte impidió imprimir el comprobante, la urna lo imprime antes de seguir y la mesa lo
-registra en el acta. Cualquier otra diferencia entre los diarios detiene la emisión y la
+votar de nuevo; la ingesta deja la papeleta anulada fuera del cómputo. Si la última entrada
+de voto cuenta y no tiene confirmación, la urna no sabe si el comprobante llegó a salir:
+lo imprime de nuevo, marcado como reimpresión, y el votante lo confirma o lo rechaza como
+siempre antes de que se habilite a otro. La mesa registra la reimpresión en el acta y deja
+el primer papel, si salió, anulado bajo custodia. Cualquier otra diferencia entre los diarios detiene la emisión y la
 mesa sigue con el reemplazo o la contingencia de la decisión 3.
 
 **Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
@@ -325,7 +336,12 @@ La urna habla con los servidores solo por dos operaciones:
    reloj, firmada y guardada en el diario igual que la primera.
 
 El reloj de la urna tiene una deriva máxima declarada en el perfil del hardware, que la
-ingesta usa para la cota de error de la decisión 2. Mientras no haya un valor medido en
+ingesta usa para la cota de error de la decisión 2. Como la urna corrige sus decisiones de
+la jornada con la medición de la provisión (regla 2 de concurrencia), el error que le
+queda es la deriva desde esa medición: a lo sumo la cota de la decisión 2, unos 4 minutos
+si se aprovisionó 14 días antes. Por eso el procedimiento de la mesa aprovisiona la urna el
+día anterior a su primera sesión siempre que se pueda, con lo que el error queda en unos
+17 segundos. Mientras no haya un valor medido en
 banco para la plataforma, se usa 200 ppm (unos 17 segundos por día), el peor caso de un
 reloj de cristal típico en todo el rango de temperatura.
 
@@ -393,19 +409,33 @@ todo el padrón de esas mesas, porque salen del manifiesto y no del estado de co
 Una celda de las métricas se suprime si tiene menos de 5 votantes o menos de 5
 habilitados que no votaron, para que no se pueda inferir quién votó ni quién no. Los
 totales y subtotales se muestran solo si no permiten despejar una celda suprimida por
-resta (supresión secundaria). Lo mismo vale entre cortes sucesivos. Cada celda tiene un
-valor vigente, que pasa al valor real solo si este cambió en 5 o más desde el último corte
-publicado; si no, el corte nuevo repite el valor vigente. Los subtotales y el total no se
+resta (supresión secundaria). Lo mismo vale entre cortes sucesivos, que se toman a horas
+fijas, uno por hora. Cada celda tiene un valor vigente, que pasa al valor real solo si en
+el último intervalo entre cortes votaron 5 o más de sus habilitados, es decir, si el valor
+real cambió en 5 o más desde el valor real del corte anterior, se haya publicado o no; si
+no, el corte nuevo repite el valor vigente. No alcanza con comparar contra el último valor
+publicado: con 20 habilitados y valores reales de 5, 9 y 10 en tres cortes, esa
+comparación publicaría 5, 5 y 10, y si solo Alicia podía votar entre los dos últimos
+cortes, el salto delataría que votó. Con la regla del intervalo, el tercer corte repite 5.
+Los subtotales y el total no se
 calculan con el conteo real: son la suma de los valores vigentes de sus partes, también de
 las suprimidas, que tienen valor vigente aunque no se muestre. La supresión primaria y la
 secundaria se aplican sobre los valores vigentes. Así un total nunca dice nada que sus
-partes no digan, y la diferencia de cualquier valor entre dos cortes es una suma de cambios
-de 5 o más. Por ejemplo, con tres mesas de 20 habilitados, si el corte anterior publicó
-A=5, B=5, C=5 y total 15, y ahora A tiene 10, B 6 y C 9, el corte nuevo publica A=10,
+partes no digan, y todo salto de un valor publicado implica que en el último intervalo
+votaron al menos 5 personas de esa celda: un salto nunca delata a quien votó en un
+intervalo en el que podían votar menos de 5. Por ejemplo, con tres mesas de 20
+habilitados, si en el corte anterior A, B y C tenían 5 votantes reales cada una y se
+publicaron así, con total 15, y ahora A tiene 10, B 6 y C 9, el corte nuevo publica A=10,
 repite B=5 y C=5 y publica total 20, la suma de lo publicado, aunque el real sea 25. Un
 total real dejaría despejar que B y C sumaron entre 1 y 4 votantes cada una. El costo es
-que el total en vivo puede quedar hasta 4 votantes por celda detrás del real. Así ninguna
-resta entre totales y desgloses, de un corte o entre cortes, aísla a menos de 5 votantes.
+que una celda donde votan menos de 5 por hora queda quieta en vivo, aunque sume votos, hasta
+que un intervalo traiga 5 o más, y el total queda atrás del real en esa misma medida. Así
+ninguna resta entre totales y desgloses, de un corte o entre cortes, aísla a menos de 5
+votantes. La regla cubre las métricas en vivo entre sí. El total por mesa del escrutinio,
+combinado con el último corte en vivo, dice cuántos votaron después de ese corte, como una
+planilla de participación por hora en una elección en papel: quien sepa por fuera que en
+ese tramo solo podía votar una persona lo puede deducir. Evitar también eso pide agregar
+ruido a los conteos (privacidad diferencial), que queda fuera de Lite y Pro.
 En la práctica, una mesa o canal con menos de 10 habilitados nunca muestra desglose durante la
 votación. Esta regla vale para las métricas
 en vivo; el total de votantes por mesa en el escrutinio se publica según el reglamento de
@@ -419,8 +449,11 @@ Reglas generales, que valen para todo el código:
 1. Orden único de bloqueos: elección, mesa o canal, banca y acceso. Nunca al revés.
 2. Toda decisión del servidor que depende del tiempo lee el reloj del servidor después de
    obtener los bloqueos. La urna no tiene red durante la jornada: decide con su propio
-   reloj, dentro del hilo de consumo, el fin de la sesión y la cancelación a los 5 minutos,
-   y la ingesta controla esa hora con las mediciones de la decisión 2.
+   reloj, dentro del hilo de consumo, el inicio y el fin de la sesión y la cancelación a
+   los 5 minutos. Para esas decisiones suma a la hora de su reloj la diferencia medida en
+   la provisión (decisión 7), así que habilita hasta el fin de la sesión según la hora del
+   servidor y no según su reloj crudo. No cambia la hora del reloj: el diario guarda la
+   hora cruda y la ingesta la corrige y la controla con las mediciones de la decisión 2.
 3. Todo cambio de estado es una actualización condicional sobre el estado esperado, con
    restricciones `UNIQUE` y `CHECK` en PostgreSQL.
 4. Toda operación que se puede repetir es idempotente por una clave: `ballot_hash`, hash
@@ -447,8 +480,8 @@ Reglas generales, que valen para todo el código:
 | C-14 | Original, copia y reenvío de un lote al mismo tiempo. | Bloqueo por mesa con máquina de estados; el reenvío es idempotente por el hash del lote. | `internal/batch` |
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
-| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; al reiniciar, una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
-| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; una celda se actualiza solo si cambió en 5 o más desde el corte anterior, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
+| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; un comprobante rechazado anula la entrada en los dos discos y libera la banca; al reiniciar, una última entrada que cuenta sin confirmación se reimprime para que el votante la confirme o la rechace; una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
+| C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; una celda se actualiza solo si su valor real cambió en 5 o más desde el valor real del corte anterior, publicado o no, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
 un canal" (decisión 3) hace que los conjuntos de bancas de cada canal sean disjuntos, así
@@ -641,8 +674,9 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 7. Medición del reloj en la provisión y en la entrega, ventana de 14 días para
    aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión,
    conciliación de los dos diarios al reiniciar tras un corte de energía, y
-   pruebas de C-14 a C-17, de la deriva del reloj con su cota de error y de un segundo corte
-   durante la recuperación (`cmd/agora-urna`, `internal/httpapi`,
+   pruebas de C-14 a C-17, de la deriva del reloj con su cota de error, de la corrección
+   de la hora en las decisiones de la jornada, del rechazo y la reimpresión del comprobante
+   y de un segundo corte durante la recuperación (`cmd/agora-urna`, `internal/httpapi`,
    `internal/batch`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
