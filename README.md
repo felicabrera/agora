@@ -132,8 +132,10 @@ $ make lint          # golangci-lint v2
 
 Versionado semántico. La versión vive en `internal/version/VERSION` y sube en cada
 promoción de `development` a `main`, junto con su entrada en
-[`CHANGELOG.md`](CHANGELOG.md); cada versión publicada tiene su tag (`v0.1.0`) y su
-Release en GitHub. `/health` devuelve la versión y el commit que corre. Mientras
+[`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow
+`Release` crea el tag (`v0.1.0`) sobre ese commit y el Release en GitHub con la sección
+de esa versión del CHANGELOG; si la versión no tiene sección, falla en vez de publicar
+un Release vacío. `/health` devuelve la versión y el commit que corre. Mientras
 estemos en 0.x, una funcionalidad nueva sube el número del medio y un arreglo, el
 último; la 1.0.0 es la v1.0 Lite.
 

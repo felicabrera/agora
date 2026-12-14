@@ -1,0 +1,133 @@
+name: Release
+
+# Tags each release and publishes its GitHub Release, so nobody has to do it by
+# hand after a promotion.
+#
+# Every promotion that reaches main carries the version in
+# internal/version/VERSION and its section in CHANGELOG.md. On that push this
+# workflow tags the commit vX.Y.Z and publishes a Release whose notes are that
+# section. A push to main that keeps the version (a promotion without a bump)
+# finds the release already published and does nothing. A version without a
+# non-empty CHANGELOG.md section fails the run instead of publishing empty notes.
+#
+# workflow_dispatch back-fills a release on an earlier commit of main, such as
+# v0.1.0 on the commit that was in production before this workflow existed. It
+# reads the notes from CHANGELOG.md on the branch it is dispatched from
+# (development or main) and refuses a commit that is not on main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, MAJOR.MINOR.PATCH, with its section in CHANGELOG.md
+        required: true
+        type: string
+      commit:
+        description: Full 40-character SHA of the commit on main to tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Two releases never race for the same tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    permissions:
+      # Creating a tag and a release.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache in a workflow that publishes releases: a poisoned cache
+          # could change what it publishes.
+          cache: false
+
+      - name: Choose version and commit
+        id: target
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          PUSHED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then
+            version="$INPUT_VERSION"
+            commit="$INPUT_COMMIT"
+            latest=false
+          else
+            version="$(tr -d '[:space:]' < internal/version/VERSION)"
+            commit="$PUSHED_COMMIT"
+            latest=true
+          fi
+          if ! printf '%s' "$version" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
+            echo "::error::The version is not MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          if ! printf '%s' "$commit" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "::error::The commit is not a full 40-character SHA."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "commit=$commit"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the commit is on main
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: |
+          set -euo pipefail
+          status="$(gh api "repos/$REPO/compare/$COMMIT...main" --jq .status)"
+          case "$status" in
+            identical|ahead) ;;
+            *)
+              echo "::error::The commit is not on main."
+              exit 1
+              ;;
+          esac
+
+      - name: Write the release notes
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: go run ./cmd/release-notes -version "$VERSION" -changelog CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+
+      - name: Tag and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.target.outputs.version }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+          LATEST: ${{ steps.target.outputs.latest }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$REPO" > /dev/null 2>&1; then
+            echo "::notice::$tag is already published; nothing to do."
+            exit 0
+          fi
+          # A tag created by hand must point at the same commit.
+          if tagged="$(gh api "repos/$REPO/commits/$tag" --jq .sha 2> /dev/null)" && [ "$tagged" != "$COMMIT" ]; then
+            echo "::error::$tag already exists on another commit."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$REPO" --target "$COMMIT" --title "$tag" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest="$LATEST"
