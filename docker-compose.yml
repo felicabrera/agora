@@ -3,12 +3,16 @@
 # One file covers both the test and prod deployments: everything that differs
 # between them (image tag, container name, published port) comes from the
 # .env file the deploy workflow writes on the host, not from a second compose
-# file. See .github/workflows/deploy.yml and deploy/nginx/*.conf.
+# file. See .github/workflows/deploy.yml and deploy/nginx/agora.conf.template.
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile
+      # The commit being deployed, set by the deploy workflow. Empty in a local
+      # `docker compose up`, where /health then reports "unknown".
+      args:
+        VCS_REVISION: ${VCS_REVISION:-}
     image: ${IMAGE_NAME:-agora-api}:latest
     container_name: ${CONTAINER_NAME:-agora-api}
     restart: unless-stopped
