@@ -13,6 +13,16 @@ checks it.
 
 ## [Unreleased]
 
+### Added
+
+- Semantic versioning: the release version in `internal/version/VERSION`,
+  embedded at build time, and this changelog ([#41](https://github.com/felicabrera/agora/pull/41)).
+
+### Changed
+
+- `/health` returns the release in `version` and the short commit in `commit`;
+  the commit used to be in `version` ([#41](https://github.com/felicabrera/agora/pull/41)).
+
 ## [0.1.0] - 2026-12-14
 
 First versioned release: what `main` runs in production on 2026-12-14.
