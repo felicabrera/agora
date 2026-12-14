@@ -64,8 +64,8 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		t.Skip("bash is not installed")
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGh), 0o700); err != nil { //nolint:gosec // the fake gh has to be executable
-		t.Fatal(err)
+	if writeErr := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGh), 0o700); writeErr != nil { //nolint:gosec // the fake gh has to be executable
+		t.Fatal(writeErr)
 	}
 	ghLog := filepath.Join(t.TempDir(), "gh.log")
 	root, err := filepath.Abs("../..")
