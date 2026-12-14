@@ -46,8 +46,10 @@ First versioned release: what `main` runs in production on 2026-12-14.
   Scorecard ([#39](https://github.com/felicabrera/agora/pull/39)).
 - Security policy, code owners and Dependabot
   ([#2](https://github.com/felicabrera/agora/pull/2),
-  [#5](https://github.com/felicabrera/agora/pull/5)), and the AGPL-3.0 license
-  ([#6](https://github.com/felicabrera/agora/pull/6)).
+  [#5](https://github.com/felicabrera/agora/pull/5)).
+- Source-available, audit-only, non-commercial license (see `LICENSE`), which
+  replaced the AGPL-3.0 license added in
+  [#6](https://github.com/felicabrera/agora/pull/6).
 
 ### Changed
 
