@@ -1,4 +1,11 @@
-// Package version reports what this binary is.
+// Package version reports what this binary is: its release version and the
+// commit it was built from.
+//
+// The release version is the semantic version in the VERSION file next to this
+// source, embedded at compile time, so every build (go build, make build and the
+// container) reports it without extra flags. It is bumped when development is
+// promoted to main, together with the matching entry in CHANGELOG.md. A value
+// that is not MAJOR.MINOR.PATCH reads "unknown".
 //
 // The revision is the commit the binary was built from. It comes from one of two
 // places, in this order:
@@ -13,18 +20,31 @@
 //     commit hash is discarded and the revision reads "unknown".
 //
 // What is published and what is not. Public is the only form that leaves the
-// process over the network (the /health endpoint): the short commit, enough to
-// tell which build runs in test and in production and to find it in git. The Go
+// process over the network (the /health endpoint): the release version and the
+// short commit, enough to tell which build runs in test and in production and to
+// find it in git. The Go
 // toolchain version is deliberately left out of it, because it tells anyone who
 // asks which standard-library vulnerabilities the server still carries. It stays
 // in String, for the startup log and --version, which are read on the host.
 package version
 
 import (
+	_ "embed"
 	"fmt"
+	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strings"
 )
+
+// versionFile is the release version, embedded from the VERSION file.
+//
+//go:embed VERSION
+var versionFile string
+
+// semver matches MAJOR.MINOR.PATCH with no leading zeros, as semver.org defines
+// a normal version number.
+var semver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 // revision is set at link time by the deploy pipeline:
 //
@@ -39,6 +59,7 @@ const shortLen = 12
 
 // Info describes the running binary.
 type Info struct {
+	Version   string
 	Revision  string
 	Modified  bool
 	GoVersion string
@@ -50,7 +71,7 @@ func Read() Info {
 }
 
 func read(buildInfo func() (*debug.BuildInfo, bool)) Info {
-	info := Info{Revision: "unknown", GoVersion: runtime.Version()}
+	info := Info{Version: releaseVersion(versionFile), Revision: "unknown", GoVersion: runtime.Version()}
 	if bi, ok := buildInfo(); ok {
 		for _, s := range bi.Settings {
 			switch s.Key {
@@ -67,6 +88,16 @@ func read(buildInfo func() (*debug.BuildInfo, bool)) Info {
 	return info
 }
 
+// releaseVersion returns the release version in the VERSION file, or "unknown"
+// if it is not a semantic version.
+func releaseVersion(file string) string {
+	v := strings.TrimSpace(file)
+	if !semver.MatchString(v) {
+		return "unknown"
+	}
+	return v
+}
+
 // isCommitHash reports whether s is a full SHA-1 git commit hash in lowercase
 // hex, the form github.sha takes.
 func isCommitHash(s string) bool {
@@ -81,9 +112,9 @@ func isCommitHash(s string) bool {
 	return true
 }
 
-// Public renders the build for responses that leave the host: the short commit,
+// Public renders the commit for responses that leave the host: the short commit,
 // with "-dirty" if the working tree had uncommitted changes, and never the Go
-// version.
+// version. The release version is published separately, from Version.
 func (i Info) Public() string {
 	rev := i.Revision
 	if len(rev) > shortLen {
@@ -96,11 +127,12 @@ func (i Info) Public() string {
 }
 
 // String renders the full build information for --version and the startup log,
-// which are read on the host: the full commit and the Go version.
+// which are read on the host: the release version, the full commit and the Go
+// version.
 func (i Info) String() string {
 	rev := i.Revision
 	if i.Modified {
 		rev += "-dirty"
 	}
-	return fmt.Sprintf("%s (%s)", rev, i.GoVersion)
+	return fmt.Sprintf("%s (%s, %s)", i.Version, rev, i.GoVersion)
 }

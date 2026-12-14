@@ -63,6 +63,7 @@ $ ./bin/agorakit keygen --authorities 5 --threshold 3
 # Levanta el esqueleto de la API:
 $ ./bin/agora-api
 $ curl localhost:8080/health
+{"status":"ok","version":"0.1.0","commit":"f17636e7d747"}
 ```
 
 `make help` lista el resto de los targets.
@@ -126,6 +127,15 @@ internal/version/    # información de build estampada por el toolchain
 $ make test-race     # corrección criptográfica, con race detector
 $ make lint          # golangci-lint v2
 ```
+
+## Versiones
+
+Versionado semántico. La versión vive en `internal/version/VERSION` y sube en cada
+promoción de `development` a `main`, junto con su entrada en
+[`CHANGELOG.md`](CHANGELOG.md); cada versión publicada tiene su tag (`v0.1.0`) y su
+Release en GitHub. `/health` devuelve la versión y el commit que corre. Mientras
+estemos en 0.x, una funcionalidad nueva sube el número del medio y un arreglo, el
+último; la 1.0.0 es la v1.0 Lite.
 
 ## Seguridad
 

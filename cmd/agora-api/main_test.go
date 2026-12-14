@@ -13,7 +13,7 @@ import (
 	"github.com/felicabrera/agora/internal/version"
 )
 
-func TestHealthPublishesVersionWithoutGoToolchain(t *testing.T) {
+func TestHealthPublishesVersionAndCommitWithoutGoToolchain(t *testing.T) {
 	srv := httptest.NewServer(routes(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	defer srv.Close()
 
@@ -37,8 +37,9 @@ func TestHealthPublishesVersionWithoutGoToolchain(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("health response %q is not JSON: %v", body, err)
 	}
-	want := map[string]string{"status": "ok", "version": version.Read().Public()}
-	if len(got) != len(want) || got["status"] != want["status"] || got["version"] != want["version"] {
+	build := version.Read()
+	want := map[string]string{"status": "ok", "version": build.Version, "commit": build.Public()}
+	if len(got) != len(want) || got["status"] != want["status"] || got["version"] != want["version"] || got["commit"] != want["commit"] {
 		t.Fatalf("health response = %v, want %v", got, want)
 	}
 }
