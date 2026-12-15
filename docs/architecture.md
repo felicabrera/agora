@@ -395,7 +395,13 @@ por sus canales, y escribe su número de cédula. ÁGORA comprueba primero que e
 en el padrón y que esa banca no haya votado; recién entonces abre una verificación de
 documento y selfie con prueba de vida en un proveedor externo (Didit por defecto, con el
 costo trasladado a la organización), que tiene que devolver el mismo número de documento.
-Hay límite de intentos por número y por IP, y no hay segundo factor. El votante no instala
+Hay límite de intentos por número y por IP, y no hay segundo factor. Como el número de
+cédula no es secreto y cualquiera puede escribir el de otra persona, ÁGORA no revela el
+estado de participación antes de autenticar: un número que no está en el padrón o cuya
+banca ya votó recorre las mismas pantallas, con la misma respuesta y el mismo tiempo que uno
+habilitado, pero sin abrir una verificación real en el proveedor (no se le envían datos ni
+se le paga). El rechazo llega al final con un único mensaje que no distingue entre «no figura
+en el padrón», «ya votó» y «la verificación no coincidió». El votante no instala
 nada ni crea una cuenta. Antes de la elección se ofrece un simulacro (decisión 6) para que
 practique.
 
