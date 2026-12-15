@@ -127,6 +127,21 @@ $ make test-race     # corrección criptográfica, con race detector
 $ make lint          # golangci-lint v2
 ```
 
+## Cómo contribuir
+
+- **Ramas desde `development`**, con un PR de vuelta a `development`. `main` solo recibe
+  lo que ya pasó por `development`.
+- **Conventional Commits en español**, en los commits y en el título del PR:
+  `tipo(scope): descripción`, por ejemplo `feat(crypto/ballot): …` o `ci: …`.
+- **El PR usa la plantilla** ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
+  Si toca `crypto/`, se responde el ítem de portabilidad y E/S, y en todos los casos se
+  revisa contra las decisiones de [`docs/architecture.md`](docs/architecture.md).
+- **Review de otro integrante.** La regla de `development` y `main` pide dos aprobaciones,
+  al menos una de un code owner ([`CODEOWNERS`](.github/CODEOWNERS)), y la aprobación del
+  último push. También pide que todos los hilos estén resueltos. Nadie aprueba su propio PR.
+- **CI en verde** antes de mergear. Se mergea solo con squash, y el historial de la rama
+  queda lineal.
+
 ## Seguridad
 
 Ver [`SECURITY.md`](SECURITY.md). Para reportar una vulnerabilidad, usar el canal de
