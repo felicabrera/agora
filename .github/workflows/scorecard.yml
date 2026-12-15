@@ -4,16 +4,22 @@ name: OpenSSF Scorecard
 # permissions, branch protection, dangerous workflow patterns, signed releases
 # and more. Findings go to code scanning.
 #
-# Scorecard evaluates the repository as it is on the default branch, not a
-# pull request diff, so it runs on push to development, weekly, and when branch
-# protection changes. It is not a pull request check and must not be listed as a
-# required status check.
+# Scorecard evaluates the repository, not a pull request diff, so it runs on
+# push to development, weekly, and when branch protection changes. It also runs
+# on pull requests to development and main from this repository, only so that
+# its SARIF results exist on the pull request and the "Require code scanning
+# results" rule can see Scorecard. The pull_request trigger is experimental in
+# the action. Dependabot and fork pull requests get a read-only token and skip
+# the job. It is not a status check and must not be listed as a required one.
 #
-# publish_results is off: results stay in this repository's code scanning and
-# nothing is sent to the OpenSSF API, so the job needs no id-token permission.
+# publish_results is off, on pull requests and everywhere else: results stay in
+# this repository's code scanning and nothing is sent to the OpenSSF API, so the
+# job needs no id-token permission.
 on:
   push:
     branches: [development]
+  pull_request:
+    branches: [development, main]
   schedule:
     - cron: '53 4 * * 1'
   branch_protection_rule:
@@ -23,6 +29,7 @@ permissions:
 
 jobs:
   scorecard:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
