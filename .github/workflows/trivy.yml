@@ -5,17 +5,19 @@ name: Trivy
 # It complements govulncheck and gosec: Trivy also sees the base images, the OS
 # packages in them and Dockerfile misconfigurations.
 #
-# On pull requests two read-only jobs, trivy-repo and trivy-image, print the
-# findings as a table and fail when Trivy finds something. Those are the names
-# to require as mandatory status checks: they always run on pull requests and
-# always report a conclusion. Only HIGH and CRITICAL findings that have a fix
-# fail a job.
+# On pull requests two jobs, trivy-repo and trivy-image, scan and fail when
+# Trivy finds something. Those are the names to require as mandatory status
+# checks: they always run on pull requests and always report a conclusion. Only
+# HIGH and CRITICAL findings that have a fix fail a job.
+#
+# Pull requests from this repository also upload the SARIF results to code
+# scanning, so the "Require code scanning results" rule can see Trivy and the
+# findings show up on the pull request. Pull requests opened by Dependabot or
+# from forks get a read-only GITHUB_TOKEN, so they skip the upload and keep the
+# scan and the failure. The scan runs the same with or without the upload.
 #
 # On push and on the weekly schedule two separate jobs scan again and upload
-# SARIF to code scanning. Only those jobs get security-events: write, so a pull
-# request run never holds a token that can write to code scanning. Pull
-# requests opened by Dependabot get a read-only GITHUB_TOKEN anyway, which is
-# the other reason the upload stays out of pull requests.
+# SARIF to code scanning.
 #
 # The action and the Trivy binary are both pinned. trivy-action tags were
 # repointed to malicious code in 2026, which is exactly why every third-party
@@ -43,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,13 +62,23 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
-          format: table
+          format: sarif
+          output: trivy-repo.sarif
+          limit-severities-for-sarif: true
+
+      - name: Upload results to code scanning
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-repo.sarif
+          category: trivy-repo
 
   trivy-image:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +99,16 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
-          format: table
+          format: sarif
+          output: trivy-image.sarif
+          limit-severities-for-sarif: true
+
+      - name: Upload results to code scanning
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
 
   trivy-repo-report:
     if: github.event_name != 'pull_request'

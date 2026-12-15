@@ -8,11 +8,12 @@ name: zizmor
 # as a mandatory status check. Workflow files always exist in this repository,
 # so there is no "nothing to scan" case to guard against.
 #
-# SARIF results are only uploaded on push. Pull requests opened by Dependabot
-# receive a read-only GITHUB_TOKEN regardless of the permissions block below, so
-# uploading to the security tab from a PR would fail and block the merge. On
-# pull requests the findings are emitted as inline annotations instead, and the
-# job still fails when zizmor finds something.
+# On pull requests the findings are emitted as inline annotations and the job
+# fails when zizmor finds something. Pull requests from this repository also
+# upload the SARIF results to code scanning in a second step, so the "Require
+# code scanning results" rule can see zizmor. Pull requests opened by Dependabot
+# or from forks receive a read-only GITHUB_TOKEN regardless of the permissions
+# block below, so they skip the upload and keep only the annotations.
 on:
   pull_request:
     branches: [development, main]
@@ -44,3 +45,12 @@ jobs:
           # advanced-security and annotations are mutually exclusive.
           advanced-security: ${{ github.event_name == 'push' }}
           annotations: ${{ github.event_name != 'push' }}
+
+      - name: Upload zizmor results to code scanning
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.29.0
+          persona: regular
+          advanced-security: true
+          annotations: false
