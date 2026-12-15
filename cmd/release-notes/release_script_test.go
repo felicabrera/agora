@@ -62,6 +62,8 @@ esac
 type scriptRun struct {
 	ref, backfillVersion, backfillCommit string
 	releases, tags, compare, fail        string
+	// versionFile, when set, replaces internal/version/VERSION.
+	versionFile string
 }
 
 // runReleaseScript runs the script from the repository root and returns
@@ -105,6 +107,7 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"FAKE_TAGS="+r.tags,
 		"FAKE_COMPARE="+r.compare,
 		"FAKE_FAIL="+r.fail,
+		"VERSION_FILE="+r.versionFile,
 	)
 	out, err := cmd.CombinedOutput()
 	t.Logf("release.sh output:\n%s", out)
@@ -197,6 +200,26 @@ func TestReleaseScriptAcceptsHandMadeTagOnSameCommit(t *testing.T) {
 	}
 }
 
+// versionFile writes a VERSION file with the given content and returns its path.
+func versionFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "VERSION")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReleaseScriptTrimsOnlySurroundingWhitespace(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "\n  0.1.0 \t\n\n")})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if got := created(calls); !strings.HasPrefix(got, "release create v0.1.0 ") {
+		t.Fatalf("release create call = %q, want v0.1.0", got)
+	}
+}
+
 func TestReleaseScriptRefuses(t *testing.T) {
 	tests := []struct {
 		name string
@@ -210,6 +233,10 @@ func TestReleaseScriptRefuses(t *testing.T) {
 		{"invalid version", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "0.1.0; echo x"}},
 		{"short commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: "f17636e"}},
 		{"other branch", scriptRun{ref: "refs/heads/feature", compare: "ahead"}},
+		{"space inside VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "0. 1.0\n")}},
+		{"two lines in VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "0.1.0\n0.2.0\n")}},
+		{"two lines in the version", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "0.1.0\n9.9.9"}},
+		{"two lines in the commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: backfillCommit + "\n" + otherCommit}},
 		{"tag lookup fails", scriptRun{ref: "refs/heads/main", fail: "matching-refs"}},
 		{"tag commit lookup fails on a tag of another commit", scriptRun{ref: "refs/heads/main", tags: "v" + currentVersion(t) + "=" + otherCommit, fail: "commits"}},
 		{"release count lookup fails", scriptRun{ref: "refs/heads/development", compare: "ahead", fail: "releases"}},

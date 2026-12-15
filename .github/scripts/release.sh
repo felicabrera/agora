@@ -13,6 +13,7 @@
 #
 # Inputs, all from the environment: REPO (owner/name), REF (the pushed ref),
 # PUSHED_COMMIT, BACKFILL_VERSION, BACKFILL_COMMIT, and GH_TOKEN for gh.
+# VERSION_FILE overrides internal/version/VERSION, for the tests.
 # It fails instead of publishing when the version is not MAJOR.MINOR.PATCH, the
 # commit is not a full SHA, a back-filled commit is not on main, the tag exists
 # on another commit, a GitHub lookup fails, or CHANGELOG.md has no non-empty
@@ -21,7 +22,11 @@ set -euo pipefail
 
 case "$REF" in
   refs/heads/main)
-    version="$(tr -d '[:space:]' < internal/version/VERSION)"
+    # Only the surrounding whitespace is trimmed, as releaseVersion does, so a
+    # VERSION with spaces or lines inside is rejected below.
+    version="$(< "${VERSION_FILE:-internal/version/VERSION}")"
+    version="${version#"${version%%[![:space:]]*}"}"
+    version="${version%"${version##*[![:space:]]}"}"
     commit="$PUSHED_COMMIT"
     ;;
   refs/heads/development)
@@ -34,11 +39,12 @@ case "$REF" in
     ;;
 esac
 
-if ! printf '%s' "$version" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
+semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+if ! [[ $version =~ $semver ]]; then
   echo "::error::The version is not MAJOR.MINOR.PATCH."
   exit 1
 fi
-if ! printf '%s' "$commit" | grep -Eqx '[0-9a-f]{40}'; then
+if ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
   echo "::error::The commit is not a full 40-character SHA."
   exit 1
 fi
