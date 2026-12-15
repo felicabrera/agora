@@ -18,10 +18,12 @@ on:
 permissions:
   contents: read
 
-# Two releases never race for the same tag.
+# Two releases never race for the same tag, and a pending run waits its turn
+# instead of being replaced by a newer push (so no main release is dropped).
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   release:

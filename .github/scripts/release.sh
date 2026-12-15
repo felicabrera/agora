@@ -15,7 +15,8 @@
 # PUSHED_COMMIT, BACKFILL_VERSION, BACKFILL_COMMIT, and GH_TOKEN for gh.
 # It fails instead of publishing when the version is not MAJOR.MINOR.PATCH, the
 # commit is not a full SHA, a back-filled commit is not on main, the tag exists
-# on another commit, or CHANGELOG.md has no non-empty section for the version.
+# on another commit, a GitHub lookup fails, or CHANGELOG.md has no non-empty
+# section for the version.
 set -euo pipefail
 
 case "$REF" in
@@ -59,11 +60,24 @@ if [ "$REF" = refs/heads/development ]; then
   esac
 fi
 
-# A tag created by hand must point at the same commit.
-if tagged="$(gh api "repos/$REPO/commits/$tag" --jq .sha 2> /dev/null)" && [ "$tagged" != "$commit" ]; then
-  echo "::error::$tag already exists on another commit."
-  exit 1
-fi
+# A tag created by hand must point at the same commit: GitHub ignores --target
+# when the tag already exists. Any lookup that fails stops the script, so only
+# a tag GitHub confirms is missing lets it create one.
+tag_refs="$(gh api "repos/$REPO/git/matching-refs/tags/$tag" --jq "[.[] | select(.ref == \"refs/tags/$tag\")] | length")"
+case "$tag_refs" in
+  0) ;;
+  1)
+    tagged="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"
+    if [ "$tagged" != "$commit" ]; then
+      echo "::error::$tag already exists on another commit."
+      exit 1
+    fi
+    ;;
+  *)
+    echo "::error::Could not tell whether $tag exists."
+    exit 1
+    ;;
+esac
 
 notes="$(mktemp)"
 trap 'rm -f "$notes"' EXIT
@@ -72,8 +86,16 @@ go run ./cmd/release-notes -version "$version" -changelog CHANGELOG.md > "$notes
 # The release of main is the latest. A back-filled one is the latest only when
 # it is the first Release of the repository.
 latest=true
-if [ "$REF" = refs/heads/development ] && [ "$(gh api "repos/$REPO/releases?per_page=1" --jq length)" != 0 ]; then
-  latest=false
+if [ "$REF" = refs/heads/development ]; then
+  releases="$(gh api "repos/$REPO/releases?per_page=1" --jq length)"
+  case "$releases" in
+    0) ;;
+    1) latest=false ;;
+    *)
+      echo "::error::Could not count the existing releases."
+      exit 1
+      ;;
+  esac
 fi
 
 gh release create "$tag" --repo "$REPO" --target "$commit" --title "$tag" \

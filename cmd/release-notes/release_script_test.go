@@ -20,9 +20,15 @@ const (
 )
 
 // fakeGh answers the gh calls release.sh makes from FAKE_* variables and
-// appends every call to GH_LOG.
+// appends every call to GH_LOG. An API call whose path contains a word of
+// FAKE_FAIL fails as a GitHub outage would.
 const fakeGh = `#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
+if [ "$1" = api ]; then
+  for f in $FAKE_FAIL; do
+    case "$2" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
+  done
+fi
 case "$1 $2" in
   "release view")
     for t in $FAKE_RELEASES; do [ "$t" = "$3" ] && exit 0; done
@@ -35,6 +41,12 @@ case "$1 $2" in
 esac
 case "$2" in
   */compare/*) echo "$FAKE_COMPARE" ;;
+  */matching-refs/tags/*)
+    for pair in $FAKE_TAGS; do
+      [ "${pair%%=*}" = "${2##*/}" ] && { echo 1; exit 0; }
+    done
+    echo 0
+    ;;
   */commits/*)
     for pair in $FAKE_TAGS; do
       [ "${pair%%=*}" = "${2##*/}" ] && { echo "${pair#*=}"; exit 0; }
@@ -49,7 +61,7 @@ esac
 
 type scriptRun struct {
 	ref, backfillVersion, backfillCommit string
-	releases, tags, compare              string
+	releases, tags, compare, fail        string
 }
 
 // runReleaseScript runs the script from the repository root and returns
@@ -92,6 +104,7 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"FAKE_RELEASES="+r.releases,
 		"FAKE_TAGS="+r.tags,
 		"FAKE_COMPARE="+r.compare,
+		"FAKE_FAIL="+r.fail,
 	)
 	out, err := cmd.CombinedOutput()
 	t.Logf("release.sh output:\n%s", out)
@@ -197,6 +210,10 @@ func TestReleaseScriptRefuses(t *testing.T) {
 		{"invalid version", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "0.1.0; echo x"}},
 		{"short commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: "f17636e"}},
 		{"other branch", scriptRun{ref: "refs/heads/feature", compare: "ahead"}},
+		{"tag lookup fails", scriptRun{ref: "refs/heads/main", fail: "matching-refs"}},
+		{"tag commit lookup fails on a tag of another commit", scriptRun{ref: "refs/heads/main", tags: "v" + currentVersion(t) + "=" + otherCommit, fail: "commits"}},
+		{"release count lookup fails", scriptRun{ref: "refs/heads/development", compare: "ahead", fail: "releases"}},
+		{"compare lookup fails", scriptRun{ref: "refs/heads/development", compare: "ahead", fail: "compare"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
