@@ -88,10 +88,16 @@ func read(buildInfo func() (*debug.BuildInfo, bool)) Info {
 	return info
 }
 
+// asciiSpace is the whitespace trimmed around the VERSION file: the six ASCII
+// characters of the [:space:] class that .github/scripts/release.sh trims under
+// LC_ALL=C. strings.TrimSpace would also strip Unicode spaces such as U+00A0,
+// which the script rejects, so the two sides would disagree.
+const asciiSpace = " \t\n\v\f\r"
+
 // releaseVersion returns the release version in the VERSION file, or "unknown"
-// if it is not a semantic version.
+// if it is not a semantic version. Only ASCII whitespace around it is ignored.
 func releaseVersion(file string) string {
-	v := strings.TrimSpace(file)
+	v := strings.Trim(file, asciiSpace)
 	if !semver.MatchString(v) {
 		return "unknown"
 	}

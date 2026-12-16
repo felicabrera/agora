@@ -54,6 +54,7 @@ case "$2" in
     echo "no commit found" >&2
     exit 1
     ;;
+  */releases?per_page=100*) for t in $FAKE_RELEASES; do echo "${t#v}"; done ;;
   */releases*) set -- $FAKE_RELEASES; echo "$#" ;;
   *) echo "unexpected call" >&2; exit 2 ;;
 esac
@@ -151,6 +152,29 @@ func TestReleaseScriptPublishesMainVersion(t *testing.T) {
 	}
 }
 
+// A retried run of an older version must not take Latest from a newer release.
+func TestReleaseScriptMainLatestDependsOnPublishedReleases(t *testing.T) {
+	tests := []struct {
+		name, releases, latest string
+	}{
+		{"no releases", "", "--latest=true"},
+		{"only older releases", "v0.0.1 v0.0.9", "--latest=true"},
+		{"a newer release", "v9.0.0", "--latest=false"},
+		{"a newer release among older ones", "v0.0.1 v9.0.0 v0.0.9", "--latest=false"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main", releases: tt.releases})
+			if !ok {
+				t.Fatal("release.sh failed")
+			}
+			if got := created(calls); !strings.HasSuffix(got, " "+tt.latest) {
+				t.Fatalf("release create call = %q, want it to end in %s", got, tt.latest)
+			}
+		})
+	}
+}
+
 func TestReleaseScriptSkipsPublishedMainVersion(t *testing.T) {
 	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main", releases: "v" + currentVersion(t)})
 	if !ok {
@@ -234,6 +258,8 @@ func TestReleaseScriptRefuses(t *testing.T) {
 		{"short commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: "f17636e"}},
 		{"other branch", scriptRun{ref: "refs/heads/feature", compare: "ahead"}},
 		{"space inside VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "0. 1.0\n")}},
+		{"U+00A0 before VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "\u00a00.1.0\n")}},
+		{"releases lookup fails on main", scriptRun{ref: "refs/heads/main", fail: "releases"}},
 		{"two lines in VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "0.1.0\n0.2.0\n")}},
 		{"two lines in the version", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "0.1.0\n9.9.9"}},
 		{"two lines in the commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: backfillCommit + "\n" + otherCommit}},

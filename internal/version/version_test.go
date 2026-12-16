@@ -108,6 +108,9 @@ func TestReleaseVersion(t *testing.T) {
 		"01.1.0":                "unknown", // leading zero
 		"0.1.0-rc.1":            "unknown",
 		"0.1.0\n0.2.0":          "unknown",
+		"\u00a00.1.0":           "unknown", // only ASCII whitespace is trimmed
+		"0.1.0\u00a0":           "unknown",
+		"\u20030.1.0\n":         "unknown",
 		`0.1.0","status":"down`: "unknown", // JSON injection attempt
 	} {
 		if got := releaseVersion(in); got != want {

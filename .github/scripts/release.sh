@@ -19,11 +19,15 @@
 # on another commit, a GitHub lookup fails, or CHANGELOG.md has no non-empty
 # section for the version.
 set -euo pipefail
+# In the C locale [:space:] is exactly the six ASCII whitespace characters, the
+# same ones releaseVersion trims, whatever locale the runner has.
+export LC_ALL=C
 
 case "$REF" in
   refs/heads/main)
-    # Only the surrounding whitespace is trimmed, as releaseVersion does, so a
-    # VERSION with spaces or lines inside is rejected below.
+    # Only the surrounding ASCII whitespace (space, \t, \n, \v, \f, \r) is
+    # trimmed, as releaseVersion does, so a VERSION with spaces or lines inside,
+    # or with a Unicode space such as U+00A0, is rejected below.
     version="$(< "${VERSION_FILE:-internal/version/VERSION}")"
     version="${version#"${version%%[![:space:]]*}"}"
     version="${version%"${version##*[![:space:]]}"}"
@@ -89,8 +93,9 @@ notes="$(mktemp)"
 trap 'rm -f "$notes"' EXIT
 go run ./cmd/release-notes -version "$version" -changelog CHANGELOG.md > "$notes"
 
-# The release of main is the latest. A back-filled one is the latest only when
-# it is the first Release of the repository.
+# The release of main is the latest, unless a newer version is already
+# published. A back-filled one is the latest only when it is the first Release
+# of the repository.
 latest=true
 if [ "$REF" = refs/heads/development ]; then
   releases="$(gh api "repos/$REPO/releases?per_page=1" --jq length)"
@@ -102,6 +107,14 @@ if [ "$REF" = refs/heads/development ]; then
       exit 1
       ;;
   esac
+else
+  # A retried run of an older version must not take Latest from a newer one.
+  published="$(gh api "repos/$REPO/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")')"
+  # shellcheck disable=SC2086 # one version per line, split on purpose
+  highest="$(printf '%s\n' "$version" $published | sort -V | tail -n 1)"
+  if [ "$highest" != "$version" ]; then
+    latest=false
+  fi
 fi
 
 gh release create "$tag" --repo "$REPO" --target "$commit" --title "$tag" \
