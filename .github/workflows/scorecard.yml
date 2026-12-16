@@ -63,8 +63,14 @@ jobs:
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          # Minimal push-like event so the action reads repository info from it.
+          jq -n --arg repo "$REPO" --arg branch "$DEFAULT_BRANCH" \
+            '{repository: {full_name: $repo, default_branch: $branch, fork: false, private: false}}' \
+            > "$RUNNER_TEMP/event.json"
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace \
+            -v "$RUNNER_TEMP/event.json:/github/workflow/event.json:ro" \
+            -e GITHUB_EVENT_PATH=/github/workflow/event.json \
             -e GITHUB_EVENT_NAME=push \
             -e GITHUB_REPOSITORY="$REPO" \
             -e GITHUB_REF="refs/heads/$DEFAULT_BRANCH" \
