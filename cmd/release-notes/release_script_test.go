@@ -74,6 +74,8 @@ if [ "$1" = api ]; then
 fi
 case "$1 $2" in
   "release view")
+    # FAKE_VIEW_ERROR: the lookup fails for a reason other than a missing Release.
+    if [ -n "$FAKE_VIEW_ERROR" ]; then echo "$FAKE_VIEW_ERROR" >&2; exit 1; fi
     for t in $FAKE_RELEASES; do [ "$t" = "$3" ] && exit 0; done
     # A Release the script created is there for the calls that follow.
     grep -q "^release create $3 " "$GH_LOG" && exit 0
@@ -106,6 +108,13 @@ case "$2" in
     echo "no commit found" >&2
     exit 1
     ;;
+  */releases/latest)
+    # The latest Release is the last one a call made latest, else FAKE_LATEST.
+    latest_tag="$(grep -E '^release (create .* --latest=true|edit .* --latest)$' "$GH_LOG" | tail -n 1 | cut -d' ' -f3)"
+    latest_tag="${latest_tag:-$FAKE_LATEST}"
+    [ -n "$latest_tag" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+    echo "$latest_tag"
+    ;;
   */releases?per_page=100*)
     # FAKE_RELEASES_AFTER replaces the list once a Release has been created.
     list="$FAKE_RELEASES"
@@ -133,6 +142,9 @@ type scriptRun struct {
 	releases, releasesAfter   string
 	tags, compare, tagCompare string
 	fail, moved               string
+	// viewError makes the Release lookup fail with this message; latest is the
+	// tag GitHub has as the latest Release before the script changes anything.
+	viewError, latest string
 	// versionFile, when set, replaces the version of the pushed commit (0.2.0).
 	versionFile string
 }
@@ -193,6 +205,8 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"FAKE_TAG_COMPARE="+r.tagCompare,
 		"FAKE_FAIL="+r.fail,
 		"FAKE_MOVED="+r.moved,
+		"FAKE_VIEW_ERROR="+r.viewError,
+		"FAKE_LATEST="+r.latest,
 		"VERSION_FILE="+r.versionFile,
 		"CHANGELOG_FILE="+changelog,
 	)
@@ -312,12 +326,15 @@ func TestReleaseScriptPublishedBackfillIsNotRepeated(t *testing.T) {
 }
 
 func TestReleaseScriptDoesNothingWhenEverythingIsPublished(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag})
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, latest: "v" + mainVersion})
 	if !ok {
 		t.Fatal("release.sh failed")
 	}
 	if got := created(calls); len(got) != 0 {
 		t.Fatalf("published again: %q", got)
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("edited a Release that is already the latest: %q", e)
 	}
 	if p := tagPosts(calls); len(p) != 0 {
 		t.Fatalf("created a tag: %q", p)
@@ -396,7 +413,7 @@ func TestReleaseScriptLatestDependsOnPublishedReleases(t *testing.T) {
 // If a newer version is published while this one is, the newest published
 // version is made the latest again.
 func TestReleaseScriptRestoresLatestOfTheNewestRelease(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, releasesAfter: "v0.1.0 v9.0.0 v" + mainVersion})
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, latest: "v0.1.0", releasesAfter: "v0.1.0 v9.0.0 v" + mainVersion})
 	if !ok {
 		t.Fatal("release.sh failed")
 	}
@@ -408,12 +425,81 @@ func TestReleaseScriptRestoresLatestOfTheNewestRelease(t *testing.T) {
 }
 
 func TestReleaseScriptKeepsLatestWhenOursIsTheNewest(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, releasesAfter: "v0.1.0 v" + mainVersion})
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, latest: "v0.1.0", releasesAfter: "v0.1.0 v" + mainVersion})
 	if !ok {
 		t.Fatal("release.sh failed")
 	}
 	if e := withPrefix(calls, "release edit "); len(e) != 0 {
 		t.Fatalf("edited a Release: %q", e)
+	}
+}
+
+// A retried run completes a Latest that a previous run left wrong: the Release
+// already exists, and the newest published version is not the latest.
+func TestReleaseScriptFixesLatestOfExistingReleases(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{
+		releases: "v0.1.0 v" + mainVersion + " v0.3.0",
+		tags:     backfillTag + " " + mainTag,
+		latest:   "v" + mainVersion,
+	})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if got := created(calls); len(got) != 0 {
+		t.Fatalf("published again: %q", got)
+	}
+	if e := withPrefix(calls, "release edit "); len(e) == 0 || e[len(e)-1] != "release edit v0.3.0 --repo owner/repo --latest" {
+		t.Fatalf("release edit calls = %q, want v0.3.0 made the latest", e)
+	}
+}
+
+// With no latest Release at all (GitHub answers 404), the newest one is marked.
+func TestReleaseScriptMarksLatestWhenThereIsNone(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if e := withPrefix(calls, "release edit "); len(e) == 0 || e[len(e)-1] != "release edit v"+mainVersion+" --repo owner/repo --latest" {
+		t.Fatalf("release edit calls = %q, want v%s made the latest", e, mainVersion)
+	}
+}
+
+// A Release is missing only when GitHub says "release not found". Any other
+// failure of the lookup stops the script before it publishes or checks a tag.
+func TestReleaseScriptStopsWhenTheReleaseLookupFails(t *testing.T) {
+	for _, msg := range []string{
+		"HTTP 502: Bad Gateway (https://api.github.com/repos/owner/repo/releases/tags/v0.1.0)",
+		"error connecting to api.github.com",
+	} {
+		t.Run(msg, func(t *testing.T) {
+			// The back-fill tag exists: if the failure counted as a missing
+			// Release the back-fill would be taken as withdrawn and succeed.
+			ok, calls := runReleaseScript(t, scriptRun{tags: backfillTag, viewError: msg})
+			if ok {
+				t.Fatal("release.sh succeeded, want a failure")
+			}
+			if c := created(calls); len(c) != 0 {
+				t.Fatalf("published despite the failure: %q", c)
+			}
+			if len(withPrefix(calls, "release view ")) != 1 || len(withPrefix(calls, "api ")) != 0 {
+				t.Fatalf("gh calls = %q, want the script to stop at the first lookup", calls)
+			}
+		})
+	}
+}
+
+// A withdrawn back-fill of the version in VERSION does not make every push fail:
+// the main pass is skipped, since its release is the back-fill.
+func TestReleaseScriptSkipsMainPassWhenVersionIsTheBackfill(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{versionFile: versionFile(t, "0.1.0\n"), tags: backfillTag, latest: "v0.1.0"})
+	if !ok {
+		t.Fatal("release.sh failed, want a clean exit")
+	}
+	if got := created(calls); len(got) != 0 {
+		t.Fatalf("published a withdrawn back-fill: %q", got)
+	}
+	if len(withPrefix(calls, "release view v0.1.0 ")) != 1 {
+		t.Fatalf("gh calls = %q, want v0.1.0 looked up once, not a second pass", calls)
 	}
 }
 

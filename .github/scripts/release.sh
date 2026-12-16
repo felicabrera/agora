@@ -20,8 +20,14 @@
 # kept) and the script fails.
 #
 # Latest: a Release is published as the latest unless a newer version is already
-# published, and once it is published the newest published version is made the
-# latest, so a retried run of an older version never takes it from a newer one.
+# published. After a Release is published, and also when it already exists (a
+# retried run), the newest published version is made the latest if it is not, so
+# a retried run of an older version never takes it from a newer one and a run
+# that stopped before fixing Latest is completed by the next one.
+#
+# A Release counts as missing only when GitHub answers "release not found"; any
+# other error from the lookup stops the script. If VERSION is the back-filled
+# version, the back-fill is that release and the second step is skipped.
 #
 # Inputs, all from the environment: REPO (owner/name), REF (the pushed ref),
 # PUSHED_COMMIT, BACKFILL_VERSION, BACKFILL_COMMIT, and GH_TOKEN for gh.
@@ -73,12 +79,43 @@ published_versions() {
   gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")'
 }
 
+# ensure_latest VERSION: the newest published version, VERSION included, is the
+# latest Release; if it is not, it is made so. A repository with no latest
+# Release answers 404, which counts as none.
+ensure_latest() {
+  local published highest current
+  published="$(published_versions)"
+  # shellcheck disable=SC2086 # one version per line, split on purpose
+  highest="$(printf '%s\n' "$1" $published | sort -V | tail -n 1)"
+  current=""
+  current="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null)" || current=""
+  if [ "$current" != "v$highest" ]; then
+    gh release edit "v$highest" --repo "$REPO" --latest
+    echo "::notice::v$highest is the newest published version and is now the latest."
+  fi
+}
+
 # release KIND VERSION COMMIT: KIND is "backfill" or "main".
 release() {
   local kind="$1" version="$2" commit="$3"
-  local tag="v$version" tagged status tag_refs tag_exists published highest latest bound
+  local tag="v$version" tagged status tag_refs tag_exists published highest latest bound out first_line release_exists
 
-  if gh release view "$tag" --repo "$REPO" > /dev/null 2>&1; then
+  # A failed lookup is not a missing Release: only "release not found" is.
+  release_exists=false
+  if out="$(gh release view "$tag" --repo "$REPO" 2>&1)"; then
+    release_exists=true
+  else
+    case "$out" in
+      *"release not found"*) ;;
+      *)
+        first_line="${out%%$'\n'*}"
+        echo "::error::Could not look up the Release of $tag: $first_line"
+        exit 1
+        ;;
+    esac
+  fi
+
+  if [ "$release_exists" = true ]; then
     tagged="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"
     if [ "$kind" = backfill ]; then
       if [ "$tagged" != "$commit" ]; then
@@ -95,7 +132,8 @@ release() {
           ;;
       esac
     fi
-    echo "::notice::$tag is already published; nothing to do."
+    echo "::notice::$tag is already published."
+    ensure_latest "$version"
     return 0
   fi
 
@@ -168,16 +206,14 @@ release() {
 
   # A newer version may have been published while this one was. Whatever the
   # order of the runs, the newest published version ends up as the latest.
-  if [ "$latest" = true ]; then
-    published="$(published_versions)"
-    # shellcheck disable=SC2086 # one version per line, split on purpose
-    highest="$(printf '%s\n' "$version" $published | sort -V | tail -n 1)"
-    if [ "$highest" != "$version" ]; then
-      gh release edit "v$highest" --repo "$REPO" --latest
-      echo "::notice::v$highest is newer than $tag and stays the latest."
-    fi
-  fi
+  ensure_latest "$version"
 }
 
 release backfill "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
-release main "$version" "$PUSHED_COMMIT"
+# When VERSION is the back-filled version, that release is the back-fill: a
+# second pass would read its tag on another commit and fail every push.
+if [ "$version" = "$BACKFILL_VERSION" ]; then
+  echo "::notice::VERSION is the back-filled version; nothing else to release."
+else
+  release main "$version" "$PUSHED_COMMIT"
+fi
