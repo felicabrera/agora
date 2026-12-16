@@ -4,16 +4,20 @@ name: Release
 # run anything by hand. The logic is in .github/scripts/release.sh and is tested
 # in cmd/release-notes.
 #
-# Push to main: releases the version in internal/version/VERSION on the pushed
-# commit, with that version's section of CHANGELOG.md as notes, unless its
-# Release already exists (a promotion without a bump does nothing).
+# Push to main: first the back-fill, v0.1.0 on the commit of main that was in
+# production when versioning started: published once, withdrawn if its tag exists
+# without a Release (deleting the Release and keeping the tag withdraws it), and
+# left alone once its Release exists. Then the version in
+# internal/version/VERSION on the pushed commit, with that version's section of
+# CHANGELOG.md as notes, unless its Release already exists (a promotion without a
+# bump does nothing). Each tag is created on its commit and its Release is
+# published with --verify-tag; if the tag is moved meanwhile, the Release is
+# deleted and the run fails. The newest published version stays the latest.
 #
-# Push to development: back-fills v0.1.0 on the commit of main that was in
-# production when versioning started. Once that Release exists the step does
-# nothing, so it publishes it exactly once.
+# development has no releases: only main is released.
 on:
   push:
-    branches: [main, development]
+    branches: [main]
 
 permissions:
   contents: read

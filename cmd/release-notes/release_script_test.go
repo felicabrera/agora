@@ -1,8 +1,8 @@
 package main
 
 // These tests run .github/scripts/release.sh, which the Release workflow runs
-// on every push to main and development, against a fake gh that records its
-// calls. They check what the script publishes without touching GitHub.
+// on every push to main, against a fake gh that records its calls. They check
+// what the script publishes without touching GitHub.
 
 import (
 	"os"
@@ -17,62 +17,123 @@ const (
 	pushedCommit   = "1111111111111111111111111111111111111111"
 	backfillCommit = "2222222222222222222222222222222222222222"
 	otherCommit    = "3333333333333333333333333333333333333333"
+
+	// mainVersion is the version of the pushed commit in these tests; the
+	// back-filled version is 0.1.0, as in the workflow.
+	mainVersion = "0.2.0"
+
+	// backfillTag is a tag of the back-filled version on its commit.
+	backfillTag = "v0.1.0=" + backfillCommit
+	mainTag     = "v" + mainVersion + "=" + pushedCommit
 )
 
+// fakeChangelog has a section for each version the tests release.
+const fakeChangelog = `# Changelog
+
+## [Unreleased]
+
+## [0.3.0] - 2026-01-03
+
+### Added
+
+- Third.
+
+## [0.2.0] - 2026-01-02
+
+### Added
+
+- Second.
+
+## [0.1.0] - 2026-01-01
+
+### Added
+
+- First.
+`
+
 // fakeGh answers the gh calls release.sh makes from FAKE_* variables and
-// appends every call to GH_LOG. An API call whose path contains a word of
-// FAKE_FAIL fails as a GitHub outage would.
+// appends every call to GH_LOG. An API call with a word of FAKE_FAIL in it fails
+// as a GitHub outage would. Tags the script creates are kept in GH_TAGS.
 const fakeGh = `#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
 if [ "$1" = api ]; then
   for f in $FAKE_FAIL; do
-    case "$2" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
+    case "$*" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
   done
+  # Creating a tag: remember it, so the lookups after it see it.
+  case " $* " in
+    *" POST "*)
+      ref=""; sha=""
+      for a in "$@"; do
+        case "$a" in ref=*) ref="${a#ref=refs/tags/}" ;; sha=*) sha="${a#sha=}" ;; esac
+      done
+      echo "$ref=$sha" >> "$GH_TAGS"
+      exit 0
+      ;;
+  esac
 fi
 case "$1 $2" in
   "release view")
     for t in $FAKE_RELEASES; do [ "$t" = "$3" ] && exit 0; done
+    # A Release the script created is there for the calls that follow.
+    grep -q "^release create $3 " "$GH_LOG" && exit 0
     echo "release not found" >&2
     exit 1
     ;;
-  "release create")
+  "release create"|"release delete"|"release edit")
     exit 0
     ;;
 esac
+# Tags known to the fake: the ones the test gives and the ones the script made.
+all_tags="$FAKE_TAGS $(cat "$GH_TAGS" 2>/dev/null | tr '\n' ' ')"
 case "$2" in
-  */compare/*) echo "$FAKE_COMPARE" ;;
+  *"/compare/"*"...main") echo "${FAKE_COMPARE:-ahead}" ;;
+  */compare/*) echo "${FAKE_TAG_COMPARE:-ahead}" ;;
   */matching-refs/tags/*)
-    for pair in $FAKE_TAGS; do
+    for pair in $all_tags; do
       [ "${pair%%=*}" = "${2##*/}" ] && { echo 1; exit 0; }
     done
     echo 0
     ;;
   */commits/*)
-    for pair in $FAKE_TAGS; do
+    # FAKE_MOVED: the tag is moved to FAKE_MOVED once a Release exists.
+    if [ -n "$FAKE_MOVED" ] && grep -q '^release create ' "$GH_LOG"; then
+      echo "$FAKE_MOVED"; exit 0
+    fi
+    for pair in $all_tags; do
       [ "${pair%%=*}" = "${2##*/}" ] && { echo "${pair#*=}"; exit 0; }
     done
     echo "no commit found" >&2
     exit 1
     ;;
   */releases?per_page=100*)
+    # FAKE_RELEASES_AFTER replaces the list once a Release has been created.
+    list="$FAKE_RELEASES"
+    if [ -n "$FAKE_RELEASES_AFTER" ] && grep -q '^release create ' "$GH_LOG"; then
+      list="$FAKE_RELEASES_AFTER"
+    fi
     # Without --paginate only the first page comes back: the first release.
     paginate=false
     for a in "$@"; do [ "$a" = --paginate ] && paginate=true; done
     n=0
-    for t in $FAKE_RELEASES; do
+    for t in $list; do
       n=$((n + 1))
       [ "$paginate" = true ] || [ "$n" -eq 1 ] && echo "${t#v}"
     done
     ;;
-  */releases*) set -- $FAKE_RELEASES; echo "$#" ;;
   *) echo "unexpected call" >&2; exit 2 ;;
 esac
 `
 
 type scriptRun struct {
-	ref, backfillVersion, backfillCommit string
-	releases, tags, compare, fail        string
-	// versionFile, when set, replaces internal/version/VERSION.
+	// ref defaults to refs/heads/main.
+	ref                       string
+	backfillVersion           string
+	backfillCommit            string
+	releases, releasesAfter   string
+	tags, compare, tagCompare string
+	fail, moved               string
+	// versionFile, when set, replaces the version of the pushed commit (0.2.0).
 	versionFile string
 }
 
@@ -91,10 +152,18 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 	if writeErr := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGh), 0o700); writeErr != nil { //nolint:gosec // the fake gh has to be executable
 		t.Fatal(writeErr)
 	}
-	ghLog := filepath.Join(t.TempDir(), "gh.log")
+	work := t.TempDir()
+	ghLog := filepath.Join(work, "gh.log")
+	changelog := filepath.Join(work, "CHANGELOG.md")
+	if writeErr := os.WriteFile(changelog, []byte(fakeChangelog), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if r.ref == "" {
+		r.ref = "refs/heads/main"
 	}
 	if r.backfillVersion == "" {
 		r.backfillVersion = "0.1.0"
@@ -102,22 +171,30 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 	if r.backfillCommit == "" {
 		r.backfillCommit = backfillCommit
 	}
+	if r.versionFile == "" {
+		r.versionFile = versionFile(t, mainVersion+"\n")
+	}
 
 	cmd := exec.Command(bash, filepath.Join(root, ".github", "scripts", "release.sh"))
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GH_LOG="+ghLog,
+		"GH_TAGS="+filepath.Join(work, "tags"),
 		"REPO=owner/repo",
 		"REF="+r.ref,
 		"PUSHED_COMMIT="+pushedCommit,
 		"BACKFILL_VERSION="+r.backfillVersion,
 		"BACKFILL_COMMIT="+r.backfillCommit,
 		"FAKE_RELEASES="+r.releases,
+		"FAKE_RELEASES_AFTER="+r.releasesAfter,
 		"FAKE_TAGS="+r.tags,
 		"FAKE_COMPARE="+r.compare,
+		"FAKE_TAG_COMPARE="+r.tagCompare,
 		"FAKE_FAIL="+r.fail,
+		"FAKE_MOVED="+r.moved,
 		"VERSION_FILE="+r.versionFile,
+		"CHANGELOG_FILE="+changelog,
 	)
 	out, err := cmd.CombinedOutput()
 	t.Logf("release.sh output:\n%s", out)
@@ -127,111 +204,6 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		t.Fatal(readErr)
 	}
 	return err == nil, strings.Split(strings.TrimSpace(string(calls)), "\n")
-}
-
-func currentVersion(t *testing.T) string {
-	t.Helper()
-	v, err := os.ReadFile("../../internal/version/VERSION")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(v))
-}
-
-// created returns the release create call, or "" when there is none.
-func created(calls []string) string {
-	for _, c := range calls {
-		if strings.HasPrefix(c, "release create ") {
-			return c
-		}
-	}
-	return ""
-}
-
-func TestReleaseScriptPublishesMainVersion(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main"})
-	if !ok {
-		t.Fatal("release.sh failed")
-	}
-	tag := "v" + currentVersion(t)
-	got := created(calls)
-	want := "release create " + tag + " --repo owner/repo --target " + pushedCommit + " --title " + tag + " --notes-file "
-	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " --latest=true") {
-		t.Fatalf("release create call = %q, want %q... --latest=true", got, want)
-	}
-}
-
-// A retried run of an older version must not take Latest from a newer release.
-func TestReleaseScriptMainLatestDependsOnPublishedReleases(t *testing.T) {
-	tests := []struct {
-		name, releases, latest string
-	}{
-		{"no releases", "", "--latest=true"},
-		{"only older releases", "v0.0.1 v0.0.9", "--latest=true"},
-		{"a newer release", "v9.0.0", "--latest=false"},
-		{"a newer release among older ones", "v0.0.1 v9.0.0 v0.0.9", "--latest=false"},
-		{"a newer release past the first page", "v0.0.1 v9.0.0", "--latest=false"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main", releases: tt.releases})
-			if !ok {
-				t.Fatal("release.sh failed")
-			}
-			if got := created(calls); !strings.HasSuffix(got, " "+tt.latest) {
-				t.Fatalf("release create call = %q, want it to end in %s", got, tt.latest)
-			}
-		})
-	}
-}
-
-func TestReleaseScriptSkipsPublishedMainVersion(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main", releases: "v" + currentVersion(t)})
-	if !ok {
-		t.Fatal("release.sh failed")
-	}
-	if c := created(calls); c != "" {
-		t.Fatalf("published again: %q", c)
-	}
-}
-
-func TestReleaseScriptBackfillsOnDevelopment(t *testing.T) {
-	tests := []struct {
-		name, releases, latest string
-	}{
-		{"first release of the repository", "", "--latest=true"},
-		{"after a newer release", "v0.2.0", "--latest=false"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/development", releases: tt.releases, compare: "ahead"})
-			if !ok {
-				t.Fatal("release.sh failed")
-			}
-			got := created(calls)
-			want := "release create v0.1.0 --repo owner/repo --target " + backfillCommit + " --title v0.1.0 --notes-file "
-			if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+tt.latest) {
-				t.Fatalf("release create call = %q, want %q... %s", got, want, tt.latest)
-			}
-		})
-	}
-}
-
-func TestReleaseScriptBackfillRunsOnce(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/development", releases: "v0.1.0", compare: "ahead"})
-	if !ok {
-		t.Fatal("release.sh failed")
-	}
-	if len(calls) != 1 || !strings.HasPrefix(calls[0], "release view v0.1.0 ") {
-		t.Fatalf("gh calls = %q, want only the release view", calls)
-	}
-}
-
-func TestReleaseScriptAcceptsHandMadeTagOnSameCommit(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/development", tags: "v0.1.0=" + backfillCommit, compare: "identical"})
-	if !ok || created(calls) == "" {
-		t.Fatalf("release.sh ok=%v, calls %q, want a published release", ok, calls)
-	}
 }
 
 // versionFile writes a VERSION file with the given content and returns its path.
@@ -244,39 +216,279 @@ func versionFile(t *testing.T, content string) string {
 	return path
 }
 
-func TestReleaseScriptTrimsOnlySurroundingWhitespace(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "\n  0.1.0 \t\n\n")})
+// created returns the release create calls, in order.
+func created(calls []string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, "release create ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// createdFor returns the release create call of a tag, or "" when there is none.
+func createdFor(calls []string, tag string) string {
+	for _, c := range created(calls) {
+		if strings.HasPrefix(c, "release create "+tag+" ") {
+			return c
+		}
+	}
+	return ""
+}
+
+// withPrefix returns the calls that start with prefix.
+func withPrefix(calls []string, prefix string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// tagPosts returns the calls that create a tag.
+func tagPosts(calls []string) []string {
+	return withPrefix(calls, "api --method POST ")
+}
+
+// assertPublished checks the release create call of tag: made with --verify-tag
+// and no --target, ending in latest, and preceded by the creation of the tag on
+// commit.
+func assertPublished(t *testing.T, calls []string, tag, commit, latest string) {
+	t.Helper()
+	got := createdFor(calls, tag)
+	want := "release create " + tag + " --repo owner/repo --verify-tag --title " + tag + " --notes-file "
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+latest) {
+		t.Fatalf("release create call = %q, want %q... %s", got, want, latest)
+	}
+	if strings.Contains(got, "--target") {
+		t.Fatalf("release create call = %q, want no --target: the tag is made first", got)
+	}
+	wantPost := "api --method POST repos/owner/repo/git/refs -f ref=refs/tags/" + tag + " -f sha=" + commit
+	post, rel := -1, -1
+	for i, c := range calls {
+		switch {
+		case c == wantPost:
+			post = i
+		case strings.HasPrefix(c, "release create "+tag+" "):
+			rel = i
+		}
+	}
+	if post < 0 || rel < 0 || post > rel {
+		t.Fatalf("gh calls = %q, want %q before the release create", calls, wantPost)
+	}
+}
+
+func TestReleaseScriptFirstPushPublishesBackfillThenVersion(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{})
 	if !ok {
 		t.Fatal("release.sh failed")
 	}
-	if got := created(calls); !strings.HasPrefix(got, "release create v0.1.0 ") {
-		t.Fatalf("release create call = %q, want v0.1.0", got)
+	all := created(calls)
+	if len(all) != 2 || !strings.HasPrefix(all[0], "release create v0.1.0 ") || !strings.HasPrefix(all[1], "release create v"+mainVersion+" ") {
+		t.Fatalf("release create calls = %q, want v0.1.0 and then v%s", all, mainVersion)
+	}
+	assertPublished(t, calls, "v0.1.0", backfillCommit, "--latest=true")
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+	if d := withPrefix(calls, "release delete "); len(d) != 0 {
+		t.Fatalf("deleted a Release on the happy path: %q", d)
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("edited a Release with nothing newer published: %q", e)
+	}
+}
+
+func TestReleaseScriptPublishedBackfillIsNotRepeated(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v"+mainVersion+" ") {
+		t.Fatalf("release create calls = %q, want only v%s", got, mainVersion)
+	}
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+}
+
+func TestReleaseScriptDoesNothingWhenEverythingIsPublished(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if got := created(calls); len(got) != 0 {
+		t.Fatalf("published again: %q", got)
+	}
+	if p := tagPosts(calls); len(p) != 0 {
+		t.Fatalf("created a tag: %q", p)
+	}
+}
+
+// The back-fill of the same version as VERSION is published once, at its commit.
+func TestReleaseScriptBackfillOfTheCurrentVersion(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{versionFile: versionFile(t, "0.1.0\n"), tagCompare: "ahead"})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if got := created(calls); len(got) != 1 {
+		t.Fatalf("release create calls = %q, want only v0.1.0", got)
+	}
+	assertPublished(t, calls, "v0.1.0", backfillCommit, "--latest=true")
+}
+
+// A tag without a Release is a withdrawn back-fill, whichever commit it names:
+// nothing is published for it and nothing fails; the version is still released.
+func TestReleaseScriptWithdrawnBackfill(t *testing.T) {
+	for name, tags := range map[string]string{
+		"tag on the back-fill commit": backfillTag,
+		"tag on another commit":       "v0.1.0=" + otherCommit,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ok, calls := runReleaseScript(t, scriptRun{tags: tags})
+			if !ok {
+				t.Fatal("release.sh failed, want a clean exit")
+			}
+			if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v"+mainVersion+" ") {
+				t.Fatalf("release create calls = %q, want only v%s", got, mainVersion)
+			}
+			for _, p := range tagPosts(calls) {
+				if strings.Contains(p, "v0.1.0") {
+					t.Fatalf("created the tag of a withdrawn back-fill: %q", p)
+				}
+			}
+		})
+	}
+}
+
+// On main a tag made by hand on the pushed commit is used as it is.
+func TestReleaseScriptUsesHandMadeTagOnSameCommit(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag + " " + mainTag})
+	if !ok || createdFor(calls, "v"+mainVersion) == "" {
+		t.Fatalf("release.sh ok=%v, calls %q, want a published release", ok, calls)
+	}
+	if p := tagPosts(calls); len(p) != 0 {
+		t.Fatalf("created a tag that already exists: %q", p)
+	}
+}
+
+// A retried run of an older version must not take Latest from a newer release.
+func TestReleaseScriptLatestDependsOnPublishedReleases(t *testing.T) {
+	tests := []struct {
+		name, releases, latest string
+	}{
+		{"no releases", "", "--latest=true"},
+		{"only older releases", "v0.0.1 v0.0.9", "--latest=true"},
+		{"a newer release", "v9.0.0", "--latest=false"},
+		{"a newer release among older ones", "v0.0.1 v9.0.0 v0.0.9", "--latest=false"},
+		{"a newer release past the first page", "v0.0.1 v9.0.0", "--latest=false"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ok, calls := runReleaseScript(t, scriptRun{releases: tt.releases})
+			if !ok {
+				t.Fatal("release.sh failed")
+			}
+			assertPublished(t, calls, "v"+mainVersion, pushedCommit, tt.latest)
+		})
+	}
+}
+
+// If a newer version is published while this one is, the newest published
+// version is made the latest again.
+func TestReleaseScriptRestoresLatestOfTheNewestRelease(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, releasesAfter: "v0.1.0 v9.0.0 v" + mainVersion})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+	edits := withPrefix(calls, "release edit ")
+	if len(edits) != 1 || edits[0] != "release edit v9.0.0 --repo owner/repo --latest" {
+		t.Fatalf("release edit calls = %q, want v9.0.0 made the latest", edits)
+	}
+}
+
+func TestReleaseScriptKeepsLatestWhenOursIsTheNewest(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, releasesAfter: "v0.1.0 v" + mainVersion})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("edited a Release: %q", e)
+	}
+}
+
+// The tag is read again after publishing. If it was moved, the Release is
+// deleted (not the tag) and the script fails.
+func TestReleaseScriptDeletesReleaseWhenTagMoved(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, moved: otherCommit})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	want := "release delete v" + mainVersion + " --repo owner/repo --yes"
+	if d := withPrefix(calls, "release delete "); len(d) != 1 || d[0] != want {
+		t.Fatalf("release delete calls = %q, want %q (the tag is kept)", d, want)
+	}
+	for _, c := range calls {
+		if strings.Contains(c, "cleanup-tag") || strings.HasPrefix(c, "api --method DELETE") {
+			t.Fatalf("the tag must be kept, got %q", c)
+		}
+	}
+}
+
+// If the tag cannot be read again it cannot be confirmed: same outcome.
+func TestReleaseScriptDeletesReleaseWhenTagCannotBeReread(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, fail: "commits/v" + mainVersion})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if len(withPrefix(calls, "release delete ")) != 1 {
+		t.Fatalf("gh calls = %q, want the Release deleted", calls)
+	}
+}
+
+func TestReleaseScriptDeletesBackfillReleaseWhenItsTagMoved(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{moved: otherCommit})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v0.1.0 ") {
+		t.Fatalf("release create calls = %q, want only the back-fill, then the failure", got)
+	}
+	if len(withPrefix(calls, "release delete v0.1.0 ")) != 1 {
+		t.Fatalf("gh calls = %q, want the Release of v0.1.0 deleted", calls)
 	}
 }
 
 func TestReleaseScriptRefuses(t *testing.T) {
+	published := scriptRun{releases: "v0.1.0", tags: backfillTag}
+	with := func(r scriptRun, f func(*scriptRun)) scriptRun { f(&r); return r }
 	tests := []struct {
 		name string
 		run  scriptRun
 	}{
-		{"backfill commit not on main", scriptRun{ref: "refs/heads/development", compare: "diverged"}},
-		{"backfill commit after main", scriptRun{ref: "refs/heads/development", compare: "behind"}},
-		{"tag on another commit", scriptRun{ref: "refs/heads/development", compare: "ahead", tags: "v0.1.0=" + otherCommit}},
-		{"main tag on another commit", scriptRun{ref: "refs/heads/main", tags: "v" + currentVersion(t) + "=" + otherCommit}},
-		{"version without changelog section", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "9.9.9"}},
-		{"invalid version", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "0.1.0; echo x"}},
-		{"short commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: "f17636e"}},
-		{"other branch", scriptRun{ref: "refs/heads/feature", compare: "ahead"}},
-		{"space inside VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "0. 1.0\n")}},
-		{"U+00A0 before VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "\u00a00.1.0\n")}},
-		{"releases lookup fails on main", scriptRun{ref: "refs/heads/main", fail: "releases"}},
-		{"two lines in VERSION", scriptRun{ref: "refs/heads/main", versionFile: versionFile(t, "0.1.0\n0.2.0\n")}},
-		{"two lines in the version", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillVersion: "0.1.0\n9.9.9"}},
-		{"two lines in the commit", scriptRun{ref: "refs/heads/development", compare: "ahead", backfillCommit: backfillCommit + "\n" + otherCommit}},
-		{"tag lookup fails", scriptRun{ref: "refs/heads/main", fail: "matching-refs"}},
-		{"tag commit lookup fails on a tag of another commit", scriptRun{ref: "refs/heads/main", tags: "v" + currentVersion(t) + "=" + otherCommit, fail: "commits"}},
-		{"release count lookup fails", scriptRun{ref: "refs/heads/development", compare: "ahead", fail: "releases"}},
-		{"compare lookup fails", scriptRun{ref: "refs/heads/development", compare: "ahead", fail: "compare"}},
+		{"development", scriptRun{ref: "refs/heads/development"}},
+		{"other branch", scriptRun{ref: "refs/heads/feature"}},
+		{"a tag ref", scriptRun{ref: "refs/tags/v0.2.0"}},
+		{"back-fill commit not on main", scriptRun{compare: "diverged"}},
+		{"back-fill commit after main", scriptRun{compare: "behind"}},
+		{"back-fill published on another commit", scriptRun{releases: "v0.1.0", tags: "v0.1.0=" + otherCommit}},
+		{"version published but its tag not in the history", scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, tagCompare: "diverged"}},
+		{"version published but its tag after the commit", scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, tagCompare: "behind"}},
+		{"history lookup fails", scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, fail: "compare"}},
+		{"main tag on another commit", scriptRun{releases: "v0.1.0", tags: backfillTag + " v" + mainVersion + "=" + otherCommit}},
+		{"version without changelog section", with(published, func(r *scriptRun) { r.versionFile = versionFile(t, "9.9.9\n") })},
+		{"invalid back-fill version", scriptRun{backfillVersion: "0.1.0; echo x"}},
+		{"short back-fill commit", scriptRun{backfillCommit: "f17636e"}},
+		{"U+00A0 before VERSION", with(published, func(r *scriptRun) { r.versionFile = versionFile(t, " "+mainVersion+"\n") })},
+		{"space inside VERSION", with(published, func(r *scriptRun) { r.versionFile = versionFile(t, "0. 2.0\n") })},
+		{"two lines in VERSION", with(published, func(r *scriptRun) { r.versionFile = versionFile(t, "0.2.0\n0.3.0\n") })},
+		{"two lines in the back-fill version", scriptRun{backfillVersion: "0.1.0\n9.9.9"}},
+		{"two lines in the back-fill commit", scriptRun{backfillCommit: backfillCommit + "\n" + otherCommit}},
+		{"tag lookup fails", with(published, func(r *scriptRun) { r.fail = "matching-refs/tags/v" + mainVersion })},
+		{"tag commit lookup fails on a tag of another commit", scriptRun{releases: "v0.1.0", tags: backfillTag + " v" + mainVersion + "=" + otherCommit, fail: "commits/v" + mainVersion}},
+		{"releases lookup fails", with(published, func(r *scriptRun) { r.fail = "releases" })},
+		{"compare lookup fails", scriptRun{fail: "compare"}},
+		{"tag creation fails", with(published, func(r *scriptRun) { r.fail = "git/refs" })},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -284,7 +496,7 @@ func TestReleaseScriptRefuses(t *testing.T) {
 			if ok {
 				t.Fatal("release.sh succeeded, want a failure")
 			}
-			if c := created(calls); c != "" {
+			if c := created(calls); len(c) != 0 {
 				t.Fatalf("published despite the failure: %q", c)
 			}
 		})

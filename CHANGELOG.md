@@ -18,7 +18,8 @@ checks it.
 - Semantic versioning: the release version in `internal/version/VERSION`,
   embedded at build time, and this changelog ([#41](https://github.com/felicabrera/agora/pull/41)).
 - `Release` workflow: when a version reaches `main`, it tags the commit and publishes
-  a GitHub Release with that version's section of this changelog
+  a GitHub Release with that version's section of this changelog; the first push to
+  `main` also back-fills v0.1.0
   ([#41](https://github.com/felicabrera/agora/pull/41)).
 
 ### Changed
