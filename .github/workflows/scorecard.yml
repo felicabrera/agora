@@ -12,6 +12,13 @@ name: OpenSSF Scorecard
 # the action. Dependabot and fork pull requests get a read-only token and skip
 # the job. It is not a status check and must not be listed as a required one.
 #
+# On pull requests the action switches to --local mode and only produces the
+# supply-chain/local configuration. development also has
+# supply-chain/branch-protection and supply-chain/online-scm, so code scanning
+# reports "2 configurations not found" for Scorecard and the rule blocks the
+# pull request. A second step runs Scorecard's repository checks on pull
+# requests and uploads the configurations the action leaves out.
+#
 # publish_results is off, on pull requests and everywhere else: results stay in
 # this repository's code scanning and nothing is sent to the OpenSSF API, so the
 # job needs no id-token permission.
@@ -41,50 +48,45 @@ jobs:
           persist-credentials: false
 
       - name: Run Scorecard
-        if: github.event_name != 'pull_request'
         uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: scorecard.sarif
           results_format: sarif
           publish_results: false
 
-      # On pull requests the action switches to --local mode, which only
-      # produces the supply-chain/local category. development also has
-      # supply-chain/branch-protection and supply-chain/online-scm, so code
-      # scanning reports "2 configurations not found" and the rule blocks the
-      # pull request. Run the same image in repository mode, as on a push, so
-      # the pull request gets the same three categories. Scorecard reads the
-      # repository through the API, so the result is the repository's, not the
-      # pull request's diff.
-      - name: Run Scorecard (repository mode, pull requests)
+      # The action runs in --local mode on pull requests, so it only produces
+      # supply-chain/local. development also has branch-protection and
+      # online-scm, which come from the repository checks. Without them code
+      # scanning reports "2 configurations not found" and the "Require code
+      # scanning results" rule blocks the pull request. Run the repository
+      # checks here and keep every configuration except local, which the
+      # action already produced. The image is pinned by digest (v5.7.0).
+      # These results describe the repository, not the pull request's diff.
+      - name: Run Scorecard repository checks
         if: github.event_name == 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+          ENABLE_SARIF: "1"
+          REPOSITORY: ${{ github.repository }}
         run: |
-          # Minimal push-like event so the action reads repository info from it.
-          jq -n --arg repo "$REPO" --arg branch "$DEFAULT_BRANCH" \
-            '{repository: {full_name: $repo, default_branch: $branch, fork: false, private: false}}' \
-            > "$RUNNER_TEMP/event.json"
-          docker run --rm \
-            -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace \
-            -v "$RUNNER_TEMP/event.json:/github/workflow/event.json:ro" \
-            -e GITHUB_EVENT_PATH=/github/workflow/event.json \
-            -e GITHUB_EVENT_NAME=push \
-            -e GITHUB_REPOSITORY="$REPO" \
-            -e GITHUB_REF="refs/heads/$DEFAULT_BRANCH" \
-            -e GITHUB_API_URL=https://api.github.com \
-            -e INPUT_RESULTS_FILE=scorecard.sarif \
-            -e INPUT_RESULTS_FORMAT=sarif \
-            -e INPUT_PUBLISH_RESULTS=false \
-            -e INPUT_REPO_TOKEN="$GH_TOKEN" \
-            -e INPUT_INTERNAL_DEFAULT_TOKEN="$GH_TOKEN" \
-            -e INPUT_FILE_MODE=archive \
-            ghcr.io/ossf/scorecard-action:v2.6.0
+          docker run --rm -e GITHUB_AUTH_TOKEN -e ENABLE_SARIF \
+            ghcr.io/ossf/scorecard:v5.7.0@sha256:70b14bcf41b0a1dda48742257a95bf284f81a6dca866e5c96e3f533bb102666f \
+            --repo="github.com/${REPOSITORY}" --format=sarif --show-details \
+            > scorecard-repo-full.sarif
+          jq '.runs |= map(select((.automationDetails.id // "") | startswith("supply-chain/local/") | not))' \
+            scorecard-repo-full.sarif > scorecard-repo.sarif
+          jq -r '.runs[].automationDetails.id' scorecard-repo.sarif
+          rm scorecard-repo-full.sarif
 
       - name: Upload results to code scanning
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: scorecard.sarif
           category: scorecard
+
+      - name: Upload repository checks to code scanning
+        if: github.event_name == 'pull_request'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: scorecard-repo.sarif
+          category: scorecard-repo
