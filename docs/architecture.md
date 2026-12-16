@@ -136,8 +136,8 @@ tres hay detrás.
 una cuarta implementación: el votante remoto se identifica con ID Uruguay (cédula con
 lector o por proximidad, Identidad Digital Abitab o TuID) y la banca se habilita si los
 datos que devuelve ID Uruguay (documento y nombre) coinciden con una persona habilitada en
-el padrón de esa elección. ID Uruguay solo valida la identidad: sus datos no se guardan. No reemplaza al enlace con código,
-que sigue siendo el acceso por defecto. Reglas:
+el padrón de esa elección. ID Uruguay solo valida la identidad: sus datos no se guardan. No reemplaza al acceso por
+defecto del canal remoto, la verificación con proveedor de la decisión 8. Reglas:
 
 - Los métodos de identificación aceptados y el nivel mínimo se declaran por elección en
   el manifiesto, según el país de la organización. Nunca se eligen por la ubicación del
@@ -390,16 +390,41 @@ aplicación va en `cmd/agora-urna`; la web, en `web/`.
 
 ### 8. Facilidad de uso como requisito de entrada
 
-El votante entra con un enlace de un solo uso que recibe por WhatsApp, SMS o correo, y
-confirma con un código enviado al teléfono que figura en el padrón. No instala nada ni
-crea una cuenta. Antes de la elección se ofrece un simulacro (decisión 6) para que
+El votante remoto entra por el enlace público de la elección, que la organización difunde
+por sus canales, y escribe su número de cédula. ÁGORA comprueba primero que el número esté
+en el padrón y que esa banca no haya votado; recién entonces abre una verificación de
+documento y selfie con prueba de vida en un proveedor externo (Didit por defecto, con el
+costo trasladado a la organización), que tiene que devolver el mismo número de documento.
+Hay límite de intentos por número y por IP, y no hay segundo factor. Como el número de
+cédula no es secreto y cualquiera puede escribir el de otra persona, ÁGORA no revela el
+estado de participación antes de autenticar: un número que no está en el padrón o cuya
+banca ya votó recorre las mismas pantallas, con la misma respuesta y el mismo tiempo que uno
+habilitado, pero sin abrir una verificación real en el proveedor (no se le envían datos ni
+se le paga). El rechazo llega al final con un único mensaje que no distingue entre «no figura
+en el padrón», «ya votó» y «la verificación no coincidió». El votante no instala
+nada ni crea una cuenta. Antes de la elección se ofrece un simulacro (decisión 6) para que
 practique.
+
+El enlace individual de un solo uso con código por correo o SMS queda solo como respaldo
+para cuando el proveedor se cae, apagado por defecto. Lo activan el administrador con la
+aprobación de la autoridad organizadora, y la activación queda como acto firmado de la
+elección, publicado con su evidencia y sin entrada en FARO. Solo funciona si la
+organización cargó correo o teléfono en el padrón antes de abrir.
+
+Los roles críticos de la organización (administrador, autoridad organizadora, autoridades
+de claves y auditor o delegado de lista con cuenta) entran siempre con la cédula en un
+lector USB y su PIN, y la vuelven a usar en cada acción crítica. Agesic no ofrece un
+componente para leer la cédula desde el navegador, así que ÁGORA construye uno sobre
+Web eID para Windows, macOS y Linux.
 
 La interfaz cumple WCAG 2.2 nivel AA y se prueba con socios reales antes de cada elección
 piloto.
 
 Motivo: en la validación con sindicatos (FUECYS) la barrera principal no es la seguridad
-sino la facilidad de uso.
+sino la facilidad de uso. ID Uruguay no da altas en producción a privados (decisión 3), y
+un enlace con código solo prueba el acceso a un teléfono o a un correo. El detalle está en
+el documento "Autenticación del votante en ÁGORA (diseño)" y en la sección 4.14 de la
+Segunda Entrega de Ingeniería.
 
 ### 9. Métricas de participación
 
@@ -646,11 +671,15 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 
 1. Panel de administración y cliente del votante con cifrado local en WebAssembly
    (`web/`, cargando `crypto/` compilado a wasm).
-2. Acceso por enlace de un solo uso más código al teléfono, simulacro y pruebas de
+2. Acceso por el enlace público con número de cédula y verificación con el proveedor,
+   respaldo con enlace y código apagado por defecto, simulacro y pruebas de
    accesibilidad WCAG 2.2 AA (`web/`, `internal/httpapi`).
 3. Panel de participación en vivo del canal remoto en la web de administración, y
-   recordatorios de "todavía no votaste" por el mismo servicio de notificaciones que envía
-   el enlace (`web/`, `internal/httpapi`).
+   recordatorios de "todavía no votaste" por correo o SMS a los contactos que la
+   organización cargó en el padrón (`web/`, `internal/httpapi`).
+4. Inicio de sesión de los roles críticos con cédula, lector y PIN, y la misma
+   verificación en cada acción crítica, con el componente nativo sobre Web eID
+   (`web/`, `internal/httpapi`).
 
 **Fase 6. Endurecimiento y release v1.0 (Lite)** (08/03 al 21/03)
 
