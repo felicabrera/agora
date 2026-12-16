@@ -41,11 +41,41 @@ jobs:
           persist-credentials: false
 
       - name: Run Scorecard
+        if: github.event_name != 'pull_request'
         uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: scorecard.sarif
           results_format: sarif
           publish_results: false
+
+      # On pull requests the action switches to --local mode, which only
+      # produces the supply-chain/local category. development also has
+      # supply-chain/branch-protection and supply-chain/online-scm, so code
+      # scanning reports "2 configurations not found" and the rule blocks the
+      # pull request. Run the same image in repository mode, as on a push, so
+      # the pull request gets the same three categories. Scorecard reads the
+      # repository through the API, so the result is the repository's, not the
+      # pull request's diff.
+      - name: Run Scorecard (repository mode, pull requests)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace \
+            -e GITHUB_EVENT_NAME=push \
+            -e GITHUB_REPOSITORY="$REPO" \
+            -e GITHUB_REF="refs/heads/$DEFAULT_BRANCH" \
+            -e GITHUB_API_URL=https://api.github.com \
+            -e INPUT_RESULTS_FILE=scorecard.sarif \
+            -e INPUT_RESULTS_FORMAT=sarif \
+            -e INPUT_PUBLISH_RESULTS=false \
+            -e INPUT_REPO_TOKEN="$GH_TOKEN" \
+            -e INPUT_INTERNAL_DEFAULT_TOKEN="$GH_TOKEN" \
+            -e INPUT_FILE_MODE=archive \
+            ghcr.io/ossf/scorecard-action:v2.6.0
 
       - name: Upload results to code scanning
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
