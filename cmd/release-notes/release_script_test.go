@@ -54,7 +54,16 @@ case "$2" in
     echo "no commit found" >&2
     exit 1
     ;;
-  */releases?per_page=100*) for t in $FAKE_RELEASES; do echo "${t#v}"; done ;;
+  */releases?per_page=100*)
+    # Without --paginate only the first page comes back: the first release.
+    paginate=false
+    for a in "$@"; do [ "$a" = --paginate ] && paginate=true; done
+    n=0
+    for t in $FAKE_RELEASES; do
+      n=$((n + 1))
+      [ "$paginate" = true ] || [ "$n" -eq 1 ] && echo "${t#v}"
+    done
+    ;;
   */releases*) set -- $FAKE_RELEASES; echo "$#" ;;
   *) echo "unexpected call" >&2; exit 2 ;;
 esac
@@ -161,6 +170,7 @@ func TestReleaseScriptMainLatestDependsOnPublishedReleases(t *testing.T) {
 		{"only older releases", "v0.0.1 v0.0.9", "--latest=true"},
 		{"a newer release", "v9.0.0", "--latest=false"},
 		{"a newer release among older ones", "v0.0.1 v9.0.0 v0.0.9", "--latest=false"},
+		{"a newer release past the first page", "v0.0.1 v9.0.0", "--latest=false"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

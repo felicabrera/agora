@@ -109,7 +109,7 @@ if [ "$REF" = refs/heads/development ]; then
   esac
 else
   # A retried run of an older version must not take Latest from a newer one.
-  published="$(gh api "repos/$REPO/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")')"
+  published="$(gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")')"
   # shellcheck disable=SC2086 # one version per line, split on purpose
   highest="$(printf '%s\n' "$version" $published | sort -V | tail -n 1)"
   if [ "$highest" != "$version" ]; then
