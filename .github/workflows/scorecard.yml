@@ -63,6 +63,9 @@ jobs:
       # action already produced. The image is pinned by digest (v5.7.0). The SARIF
       # format needs a policy file: the one in .github is the action's own.
       # These results describe the repository, not the pull request's diff.
+      # A runtime error in one check makes scorecard exit nonzero but still write
+      # its report: keep and upload what it produced, and fail only when there is
+      # no usable SARIF.
       - name: Run Scorecard repository checks
         if: github.event_name == 'pull_request'
         env:
@@ -70,13 +73,25 @@ jobs:
           ENABLE_SARIF: "1"
           REPOSITORY: ${{ github.repository }}
         run: |
+          status=0
           docker run --rm -e GITHUB_AUTH_TOKEN -e ENABLE_SARIF \
             -v "$GITHUB_WORKSPACE/.github/scorecard-policy.yml:/policy.yml:ro" \
             ghcr.io/ossf/scorecard:v5.7.0@sha256:70b14bcf41b0a1dda48742257a95bf284f81a6dca866e5c96e3f533bb102666f \
             --repo="github.com/${REPOSITORY}" --format=sarif --policy=/policy.yml --show-details \
-            > scorecard-repo-full.sarif
+            > scorecard-repo-full.sarif || status=$?
+          if ! jq -e '(.runs | length) > 0' scorecard-repo-full.sarif > /dev/null; then
+            echo "::error::Scorecard repository checks produced no usable SARIF (exit code ${status})"
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Scorecard repository checks exited with code ${status}; uploading the results it produced"
+          fi
           jq '.runs |= map(select((.automationDetails.id // "") | startswith("supply-chain/local/") | not))' \
             scorecard-repo-full.sarif > scorecard-repo.sarif
+          if ! jq -e '(.runs | length) > 0' scorecard-repo.sarif > /dev/null; then
+            echo "::error::Scorecard repository checks produced no configuration besides supply-chain/local"
+            exit 1
+          fi
           jq -r '.runs[].automationDetails.id' scorecard-repo.sarif
           rm scorecard-repo-full.sarif
 
