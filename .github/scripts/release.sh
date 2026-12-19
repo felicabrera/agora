@@ -40,7 +40,9 @@
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. A Release that exists as a draft
-# is an error, before anything else is touched: it has to be published or
+# is an error, before anything else is touched (both tags, the back-fill
+# one unless it is withdrawn and the one of VERSION, are looked up before the
+# first pass): it has to be published or
 # deleted by hand. If VERSION is the back-filled version, the back-fill is that
 # release and the second step is skipped; if the back-fill is withdrawn, it is an
 # error.
@@ -289,6 +291,30 @@ release() {
   # published version ends up as the latest, and nothing else marks it.
   ensure_latest "$version"
 }
+
+# A draft is found before anything is published or marked as the latest, so the
+# back-fill pass cannot change Latest while the version of main is a draft.
+refuse_draft() {
+  local out
+  if out="$(gh release view "v$1" --repo "$REPO" --json isDraft --jq .isDraft 2>&1)"; then
+    if [ "$out" = true ]; then
+      echo "::error::v$1 exists as a draft Release. Publish or delete it, then rerun."
+      exit 1
+    fi
+  else
+    case "$out" in
+      *"release not found"*) ;;
+      *)
+        echo "::error::Could not look up the Release of v$1: ${out%%$'\n'*}"
+        exit 1
+        ;;
+    esac
+  fi
+}
+if [ "$withdrawn" = false ]; then
+  refuse_draft "$BACKFILL_VERSION"
+fi
+refuse_draft "$version"
 
 if [ "$withdrawn" = false ]; then
   release backfill "$BACKFILL_VERSION" "$BACKFILL_COMMIT"

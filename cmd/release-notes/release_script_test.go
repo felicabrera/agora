@@ -172,6 +172,8 @@ type scriptRun struct {
 	// default; these leave BACKFILL_VERSION or BACKFILL_COMMIT empty.
 	drafts                                    string
 	emptyBackfillVersion, emptyBackfillCommit bool
+	// output, when set, receives the output of the script.
+	output *string
 	// versionFile, when set, replaces the version of the pushed commit (0.2.0).
 	versionFile string
 }
@@ -251,6 +253,9 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 	)
 	out, err := cmd.CombinedOutput()
 	t.Logf("release.sh output:\n%s", out)
+	if r.output != nil {
+		*r.output = string(out)
+	}
 
 	calls, readErr := os.ReadFile(ghLog) //nolint:gosec // path built from t.TempDir
 	if readErr != nil && !os.IsNotExist(readErr) {
@@ -446,6 +451,24 @@ func TestReleaseScriptStopsOnADraftRelease(t *testing.T) {
 				t.Fatalf("release edit calls = %q, want none: a draft is not a published Release", e)
 			}
 		})
+	}
+}
+
+// A draft of the version of main stops the run before the back-fill pass: with
+// no Latest at all, that pass would publish v0.1.0 and mark it as the latest.
+func TestReleaseScriptStopsOnADraftBeforeTheBackfillPass(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{drafts: "v" + mainVersion})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if c := created(calls); len(c) != 0 {
+		t.Fatalf("published despite the draft: %q", c)
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("release edit calls = %q, want none", e)
+	}
+	if p := tagPosts(calls); len(p) != 0 {
+		t.Fatalf("created a tag despite the draft: %q", p)
 	}
 }
 
@@ -689,9 +712,11 @@ func TestReleaseScriptSkipsMainPassWhenVersionIsTheBackfill(t *testing.T) {
 	if got := created(calls); len(got) != 1 || !creates(got[0], "v0.1.0") {
 		t.Fatalf("create calls = %q, want only the back-fill, resumed on its tag", got)
 	}
-	// The second pass would look up v0.1.0 again, and its tag is on another commit.
-	if n := len(withPrefix(calls, "release view v0.1.0 ")); n != 1 {
-		t.Fatalf("gh calls = %q, want v0.1.0 looked up once, not a second pass", calls)
+	// The second pass would look up the tag of v0.1.0 again, and it is on another
+	// commit. (The drafts are looked up before any pass, so release view is not
+	// the call to count.)
+	if n := len(withPrefix(calls, "api repos/owner/repo/git/matching-refs/tags/v0.1.0 ")); n != 1 {
+		t.Fatalf("gh calls = %q, want the tag of v0.1.0 looked up once, not a second pass", calls)
 	}
 }
 
@@ -810,6 +835,26 @@ func TestReleaseScriptWithdrawnBackfillReleasesOnlyTheVersion(t *testing.T) {
 	}
 	if v := withPrefix(calls, "release view v0.1.0 "); len(v) != 0 {
 		t.Fatalf("looked up the withdrawn back-fill: %q", v)
+	}
+}
+
+// The withdrawn back-fill whose Release was deleted and whose tag stays: with
+// VERSION at the back-filled version nothing is published, and the error says
+// the version is withdrawn.
+func TestReleaseScriptWithdrawnBackfillWithItsTagAndVersion(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{withdrawn: "true", tags: backfillTag, versionFile: versionFile(t, "0.1.0\n"), output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if !strings.Contains(out, "that version is withdrawn") {
+		t.Fatalf("output = %q, want the error about the withdrawn version", out)
+	}
+	if c := created(calls); len(c) != 0 {
+		t.Fatalf("published despite the withdrawn version: %q", c)
+	}
+	if p := publications(calls); len(p) != 0 {
+		t.Fatalf("published: %q", p)
 	}
 }
 
