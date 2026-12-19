@@ -146,7 +146,10 @@ case "$2" in
     done
     [ "$paginate" = true ] || list="${list%% *}"
     # The releases as GitHub would list them, through the script's own --jq.
-    for t in $list; do echo "$t"; done | jq -R '{tag_name: ., draft: false, prerelease: false}' | jq -s . | jq -r "$expr"
+    {
+      for t in $list; do echo "$t"; done | jq -R '{tag_name: ., draft: false, prerelease: false}'
+      for t in $FAKE_DRAFTS; do echo "$t"; done | jq -R '{tag_name: ., draft: true, prerelease: false}'
+    } | jq -s . | jq -r "$expr"
     ;;
   *) echo "unexpected call" >&2; exit 2 ;;
 esac
@@ -695,7 +698,8 @@ func TestReleaseScriptStopsWhenTheReleaseLookupFails(t *testing.T) {
 			if c := created(calls); len(c) != 0 {
 				t.Fatalf("published despite the failure: %q", c)
 			}
-			if len(withPrefix(calls, "release view ")) != 1 || len(withPrefix(calls, "api ")) != 0 {
+			// Only the search for drafts runs before the lookup that fails.
+			if len(withPrefix(calls, "release view ")) != 1 || len(withPrefix(calls, "api ")) != len(withPrefix(calls, "api repos/owner/repo/releases?per_page=100 ")) {
 				t.Fatalf("gh calls = %q, want the script to stop at the first lookup", calls)
 			}
 		})
@@ -805,21 +809,34 @@ func TestReleaseScriptDeletesTheBackfillDraftWhenItsTagMoved(t *testing.T) {
 	}
 }
 
-// Latest is only given to a version whose tag is in main: the newest published
-// version with a tag outside main is an error and Latest is not touched.
+// Latest is only given to a version whose tag is in main, but a newest Release
+// outside main does not stop the publication: it is a warning, the version of
+// main is published, and Latest is not moved to the one outside main.
 func TestReleaseScriptDoesNotMarkAVersionOutsideMainAsLatest(t *testing.T) {
 	ok, calls := runReleaseScript(t, scriptRun{
 		releases: "v0.1.0 v9.0.0", tags: backfillTag + " v9.0.0=" + otherCommit,
 		latest: "v0.1.0", offMain: "v9.0.0",
 	})
-	if ok {
-		t.Fatal("release.sh succeeded, want a failure")
+	if !ok {
+		t.Fatal("release.sh failed, want the version of main published")
 	}
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
 	if e := withPrefix(calls, "release edit "); len(e) != 0 {
 		t.Fatalf("release edit calls = %q, want none", e)
 	}
 	if n := len(withPrefix(calls, "api repos/owner/repo/compare/v9.0.0...main")); n == 0 {
 		t.Fatalf("gh calls = %q, want v9.0.0 compared with main", calls)
+	}
+}
+
+// An old draft of another version fails the run before anything is published.
+func TestReleaseScriptStopsOnAForgottenDraft(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{drafts: "v0.0.5", releases: "v0.1.0", tags: backfillTag})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if c := created(calls); len(c) != 0 {
+		t.Fatalf("published despite the draft: %q", c)
 	}
 }
 

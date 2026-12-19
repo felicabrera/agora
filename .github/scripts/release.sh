@@ -27,23 +27,29 @@
 # Release is deleted by its id too. The tag is always kept.
 #
 # Latest: a Release is always created and published with make_latest=false. Only
-# ensure_latest marks the latest, and only a version whose tag is in main, after a Release is published and
+# ensure_latest marks the latest, and only a version whose tag is in main (if the
+# newest published version has its tag outside main it is only a warning: the
+# latest is not changed and the publication goes on), after a Release is published and
 # also when it already exists (a retried run): the newest published version is
 # made the latest if it is not. A newer latest (a vMAJOR.MINOR.PATCH tag) is
 # never demoted, and a retried run of an older version never takes Latest from a
 # newer one. The state is read again after each change, up to three times, and
 # the script fails if the latest still is not the newest version.
 #
-# If the step of main creates the tag and stops before creating the Release, a
-# later push with the same VERSION fails on purpose: the tag names a commit other
-# than the pushed one. Recover by retrying the original run or by hand.
+# Recovering an interrupted version of main: if a run of main is cut off after it
+# created the tag (a tag without a Release) or the draft (a draft that was not
+# published), the next push does not complete it: with the same VERSION it fails
+# on purpose, because the tag names a commit other than the pushed one, and a
+# draft is an error. Recover by retrying that same run or by publishing by hand.
+# (The interrupted back-fill is the exception: it always resumes on its commit.)
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. A Release that exists as a draft
 # is an error, before anything else is touched (both tags, the back-fill
 # one unless it is withdrawn and the one of VERSION, are looked up before the
 # first pass): it has to be published or
-# deleted by hand. If VERSION is the back-filled version, the back-fill is that
+# deleted by hand. Any draft with a vMAJOR.MINOR.PATCH tag is an error too, even
+# of another version, so no old draft stays forgotten. If VERSION is the back-filled version, the back-fill is that
 # release and the second step is skipped; if the back-fill is withdrawn, it is an
 # error.
 #
@@ -162,8 +168,8 @@ ensure_latest() {
     case "$mainstatus" in
       identical | ahead) ;;
       *)
-        echo "::error::v$highest is the newest published version but its tag is not in main; the latest is not changed."
-        exit 1
+        echo "::warning::v$highest is the newest published version but its tag is not in main; the latest is not changed."
+        return 0
         ;;
     esac
     gh release edit "v$highest" --repo "$REPO" --latest
@@ -296,6 +302,16 @@ release() {
 # back-fill pass cannot change Latest while the version of main is a draft.
 refuse_draft() {
   local out
+  # Any draft with a version tag, of this or another version, is an error: an
+  # old draft must not stay forgotten.
+  if [ "$1" = any ]; then
+    out="$(gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')"
+    if [ -n "$out" ]; then
+      echo "::error::There is a draft Release (${out%%$'\n'*}). Publish or delete it, then rerun."
+      exit 1
+    fi
+    return 0
+  fi
   if out="$(gh release view "v$1" --repo "$REPO" --json isDraft --jq .isDraft 2>&1)"; then
     if [ "$out" = true ]; then
       echo "::error::v$1 exists as a draft Release. Publish or delete it, then rerun."
@@ -311,6 +327,7 @@ refuse_draft() {
     esac
   fi
 }
+refuse_draft any
 if [ "$withdrawn" = false ]; then
   refuse_draft "$BACKFILL_VERSION"
 fi
