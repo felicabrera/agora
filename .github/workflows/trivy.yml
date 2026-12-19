@@ -19,6 +19,13 @@ name: Trivy
 # read-only GITHUB_TOKEN, so their report jobs skip the upload; the scan and the
 # failure stay. The scan runs the same with or without the upload.
 #
+# On pull requests every job checks out the head commit of the pull request, not
+# the test merge commit (refs/pull/N/merge) that GitHub regenerates on every push
+# to the base. SARIF is uploaded for the commit that is checked out, so the
+# result stays tied to the head and the "Require code scanning results" rule can
+# find it. On push and on the schedule the ref is empty and the checkout is the
+# default one.
+#
 # The action and the Trivy binary are both pinned. trivy-action tags were
 # repointed to malicious code in 2026, which is exactly why every third-party
 # action here is pinned by commit SHA. The vulnerability database cache is off
@@ -50,6 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Scan the repository
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -76,6 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       # Built locally only, never pushed. Same Dockerfile the deploy uses.
       - name: Build the API image
@@ -105,6 +114,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Scan the repository
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -137,6 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       # Built locally only, never pushed. Same Dockerfile the deploy uses.
       - name: Build the API image
