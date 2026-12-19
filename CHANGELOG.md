@@ -1,0 +1,94 @@
+# Changelog
+
+All notable changes to ÁGORA are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+While the version is 0.x, a new feature bumps the minor number and a fix bumps the
+patch number. Version 1.0.0 is the v1.0 Lite release.
+
+Each release is the content promoted from `development` to `main`. The version in
+`internal/version/VERSION` must match the newest release below; the test suite
+checks it.
+
+## [Unreleased]
+
+### Added
+
+- Semantic versioning: the release version in `internal/version/VERSION`,
+  embedded at build time, and this changelog ([#41](https://github.com/felicabrera/agora/pull/41)).
+- `Release` workflow: when a version reaches `main`, it tags the commit and publishes
+  a GitHub Release with that version's section of this changelog; the first push to
+  `main` also back-fills v0.1.0
+  ([#41](https://github.com/felicabrera/agora/pull/41)).
+
+### Changed
+
+- `/health` returns the release in `version` and the short commit in `commit`;
+  the commit used to be in `version` ([#41](https://github.com/felicabrera/agora/pull/41)).
+
+## [0.1.0] - 2026-12-14
+
+First versioned release: what `main` runs in production on 2026-12-14.
+
+### Added
+
+- Cryptographic core in `crypto/`: the ristretto255 group behind an interface,
+  exponential ElGamal, threshold key sharing and zero-knowledge proofs
+  ([#10](https://github.com/felicabrera/agora/pull/10)).
+- `agora-api` server skeleton with configuration, structured logging, a health
+  endpoint and graceful shutdown, and the `agorakit` CLI with `keygen` and
+  `version` ([#10](https://github.com/felicabrera/agora/pull/10)).
+- Deploy pipeline: `development` deploys to agora-test and `main` to production
+  ([#15](https://github.com/felicabrera/agora/pull/15),
+  [#18](https://github.com/felicabrera/agora/pull/18)).
+- CI: tests with the race detector, golangci-lint, gosec, govulncheck, zizmor,
+  dependency review and CodeQL
+  ([#2](https://github.com/felicabrera/agora/pull/2),
+  [#8](https://github.com/felicabrera/agora/pull/8),
+  [#14](https://github.com/felicabrera/agora/pull/14)); Trivy and OpenSSF
+  Scorecard ([#39](https://github.com/felicabrera/agora/pull/39)).
+- Security policy, code owners and Dependabot
+  ([#2](https://github.com/felicabrera/agora/pull/2),
+  [#5](https://github.com/felicabrera/agora/pull/5)).
+- Source-available, audit-only, non-commercial license (see `LICENSE`), which
+  replaced the AGPL-3.0 license added in
+  [#6](https://github.com/felicabrera/agora/pull/6).
+
+### Changed
+
+- The health endpoint is `GET /health` (was `/healthz`), served in production at
+  `/api/health` ([#15](https://github.com/felicabrera/agora/pull/15),
+  [#22](https://github.com/felicabrera/agora/pull/22)).
+- The deploy fills the nginx vhost from secrets, so the internal topology is no
+  longer in the public repository
+  ([#34](https://github.com/felicabrera/agora/pull/34)).
+- CI actions updated by Dependabot
+  ([#3](https://github.com/felicabrera/agora/pull/3),
+  [#4](https://github.com/felicabrera/agora/pull/4),
+  [#12](https://github.com/felicabrera/agora/pull/12),
+  [#13](https://github.com/felicabrera/agora/pull/13),
+  [#17](https://github.com/felicabrera/agora/pull/17),
+  [#21](https://github.com/felicabrera/agora/pull/21),
+  [#24](https://github.com/felicabrera/agora/pull/24),
+  [#25](https://github.com/felicabrera/agora/pull/25),
+  [#26](https://github.com/felicabrera/agora/pull/26),
+  [#27](https://github.com/felicabrera/agora/pull/27)).
+
+### Fixed
+
+- CI workflows run on the `development` branch
+  ([#14](https://github.com/felicabrera/agora/pull/14)).
+- The Next.js pipeline moved to FARO, where the frontend lives
+  ([#9](https://github.com/felicabrera/agora/pull/9)).
+
+### Security
+
+- `/health` publishes the build commit instead of the Go toolchain version, and
+  the container image is pinned to the Go version in `go.mod`
+  ([#31](https://github.com/felicabrera/agora/pull/31)).
+- Go 1.26.12 for GO-2026-7052
+  ([#35](https://github.com/felicabrera/agora/pull/35)).
+
+[Unreleased]: https://github.com/felicabrera/agora/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/felicabrera/agora/releases/tag/v0.1.0
