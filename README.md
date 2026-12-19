@@ -63,6 +63,7 @@ $ ./bin/agorakit keygen --authorities 5 --threshold 3
 # Levanta el esqueleto de la API:
 $ ./bin/agora-api
 $ curl localhost:8080/health
+{"status":"ok","version":"0.1.0","commit":"f17636e7d747"}
 ```
 
 `make help` lista el resto de los targets.
@@ -126,6 +127,17 @@ internal/version/    # información de build estampada por el toolchain
 $ make test-race     # corrección criptográfica, con race detector
 $ make lint          # golangci-lint v2
 ```
+
+## Versiones
+
+Versionado semántico. La versión vive en `internal/version/VERSION` y sube en cada
+promoción de `development` a `main`, junto con su entrada en
+[`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow
+`Release` crea el tag `vX.Y.Z` de esa versión sobre ese commit y el Release en GitHub con la sección
+de esa versión del CHANGELOG; si la versión no tiene sección, falla en vez de publicar
+un Release vacío. El `v0.1.0`, lo que había en producción al empezar a versionar, lo publica el mismo workflow en el primer push a `main`, antes de la versión de ese push, y una sola vez; si una publicación se interrumpe y queda el tag sin Release, el siguiente push la completa sobre ese tag. Para retirar el back-fill se dejan vacíos `BACKFILL_VERSION` y `BACKFILL_COMMIT` en `release.yml`. `development` no publica releases. `/health` devuelve la versión y el commit que corre. Mientras
+estemos en 0.x, una funcionalidad nueva sube el número del medio y un arreglo, el
+último; la 1.0.0 es la v1.0 Lite.
 
 ## Seguridad
 
