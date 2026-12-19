@@ -12,6 +12,13 @@ name: OpenSSF Scorecard
 # the action. Dependabot and fork pull requests get a read-only token and skip
 # the job. It is not a status check and must not be listed as a required one.
 #
+# On pull requests the job checks out the head commit of the pull request, not
+# the test merge commit (refs/pull/N/merge) that GitHub regenerates on every push
+# to the base. SARIF is uploaded for the commit that is checked out, so the
+# result stays tied to the head and the "Require code scanning results" rule can
+# find it. On push and on the schedule the ref is empty and the checkout is the
+# default one.
+#
 # On pull requests the action switches to --local mode and only produces the
 # supply-chain/local configuration. development also has
 # supply-chain/branch-protection and supply-chain/online-scm, so code scanning
@@ -46,6 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Run Scorecard
         uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0

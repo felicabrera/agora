@@ -8,16 +8,23 @@ name: Trivy
 # On pull requests two jobs, trivy-repo and trivy-image, scan and fail when
 # Trivy finds something. Those are the names to require as mandatory status
 # checks: they always run on pull requests and always report a conclusion. Only
-# HIGH and CRITICAL findings that have a fix fail a job.
+# HIGH and CRITICAL findings that have a fix fail a job. They upload nothing.
 #
-# Pull requests from this repository also upload the SARIF results to code
-# scanning, so the "Require code scanning results" rule can see Trivy and the
-# findings show up on the pull request. Pull requests opened by Dependabot or
-# from forks get a read-only GITHUB_TOKEN, so they skip the upload and keep the
-# scan and the failure. The scan runs the same with or without the upload.
+# The results reach code scanning from two other jobs, trivy-repo-report and
+# trivy-image-report, which scan again and upload SARIF with the categories
+# trivy-repo and trivy-image on pull requests, on push and on the weekly
+# schedule. Pull requests upload the same categories as development, so the
+# "Require code scanning results" rule can see Trivy and the findings show up on
+# the pull request. Pull requests opened by Dependabot or from forks get a
+# read-only GITHUB_TOKEN, so their report jobs skip the upload; the scan and the
+# failure stay. The scan runs the same with or without the upload.
 #
-# On push and on the weekly schedule two separate jobs scan again and upload
-# SARIF to code scanning.
+# On pull requests every job checks out the head commit of the pull request, not
+# the test merge commit (refs/pull/N/merge) that GitHub regenerates on every push
+# to the base. SARIF is uploaded for the commit that is checked out, so the
+# result stays tied to the head and the "Require code scanning results" rule can
+# find it. On push and on the schedule the ref is empty and the checkout is the
+# default one.
 #
 # The action and the Trivy binary are both pinned. trivy-action tags were
 # repointed to malicious code in 2026, which is exactly why every third-party
@@ -50,6 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Scan the repository
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -65,13 +73,6 @@ jobs:
           format: sarif
           output: trivy-repo.sarif
           limit-severities-for-sarif: true
-
-      - name: Upload results to code scanning
-        if: always() && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: trivy-repo.sarif
-          category: trivy-repo
 
   trivy-image:
     if: github.event_name == 'pull_request'
@@ -83,6 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       # Built locally only, never pushed. Same Dockerfile the deploy uses.
       - name: Build the API image
@@ -103,15 +105,7 @@ jobs:
           output: trivy-image.sarif
           limit-severities-for-sarif: true
 
-      - name: Upload results to code scanning
-        if: always() && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: trivy-image.sarif
-          category: trivy-image
-
   trivy-repo-report:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -120,6 +114,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Scan the repository
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -137,14 +132,13 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Upload results to code scanning
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-repo.sarif
           category: trivy-repo
 
   trivy-image-report:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -153,6 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
 
       # Built locally only, never pushed. Same Dockerfile the deploy uses.
       - name: Build the API image
@@ -174,7 +169,7 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Upload results to code scanning
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-image.sarif
