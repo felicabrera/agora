@@ -25,6 +25,10 @@
 # a retried run of an older version never takes it from a newer one and a run
 # that stopped before fixing Latest is completed by the next one.
 #
+# If the step of main creates the tag and stops before creating the Release, a
+# later push with the same VERSION fails on purpose: the tag names a commit other
+# than the pushed one. Recover by retrying the original run or by hand.
+#
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. If VERSION is the back-filled
 # version, the back-fill is that release and the second step is skipped.
@@ -73,10 +77,11 @@ check_release "$version" "$PUSHED_COMMIT"
 notes="$(mktemp)"
 trap 'rm -f "$notes"' EXIT
 
-# The published versions, one per line, without the v and without drafts or
-# prereleases.
+# The published versions, one per line, without the v: no drafts or prereleases,
+# and only tags of the form vMAJOR.MINOR.PATCH, so a tag that is not a release of
+# this script (1.0.0 without the v, v2, latest) never decides the latest.
 published_versions() {
-  gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")'
+  gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) | ltrimstr("v")'
 }
 
 # ensure_latest VERSION: the newest published version, VERSION included, is the
@@ -89,6 +94,13 @@ ensure_latest() {
   highest="$(printf '%s\n' "$1" $published | sort -V | tail -n 1)"
   current=""
   current="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null)" || current=""
+  # Never demote a newer latest: a Release this run did not see (another
+  # publisher) may have been marked latest after the list above.
+  if [[ ${current#v} =~ $semver ]] && [ "${current#v}" != "$highest" ] \
+     && [ "$(printf '%s\n' "${current#v}" "$highest" | sort -V | tail -n 1)" = "${current#v}" ]; then
+    echo "::notice::$current is newer than v$highest and stays the latest."
+    return 0
+  fi
   if [ "$current" != "v$highest" ]; then
     gh release edit "v$highest" --repo "$REPO" --latest
     echo "::notice::v$highest is the newest published version and is now the latest."

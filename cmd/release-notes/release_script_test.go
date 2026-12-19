@@ -122,13 +122,14 @@ case "$2" in
       list="$FAKE_RELEASES_AFTER"
     fi
     # Without --paginate only the first page comes back: the first release.
-    paginate=false
-    for a in "$@"; do [ "$a" = --paginate ] && paginate=true; done
-    n=0
-    for t in $list; do
-      n=$((n + 1))
-      [ "$paginate" = true ] || [ "$n" -eq 1 ] && echo "${t#v}"
+    paginate=false; expr=""
+    while [ $# -gt 0 ]; do
+      case "$1" in --paginate) paginate=true ;; --jq) expr="$2" ;; esac
+      shift
     done
+    [ "$paginate" = true ] || list="${list%% *}"
+    # The releases as GitHub would list them, through the script's own --jq.
+    for t in $list; do echo "$t"; done | jq -R '{tag_name: ., draft: false, prerelease: false}' | jq -s . | jq -r "$expr"
     ;;
   *) echo "unexpected call" >&2; exit 2 ;;
 esac
@@ -159,6 +160,9 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash is not installed")
+	}
+	if _, jqErr := exec.LookPath("jq"); jqErr != nil {
+		t.Skip("jq is not installed")
 	}
 	bin := t.TempDir()
 	if writeErr := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGh), 0o700); writeErr != nil { //nolint:gosec // the fake gh has to be executable
@@ -450,6 +454,39 @@ func TestReleaseScriptFixesLatestOfExistingReleases(t *testing.T) {
 	}
 	if e := withPrefix(calls, "release edit "); len(e) == 0 || e[len(e)-1] != "release edit v0.3.0 --repo owner/repo --latest" {
 		t.Fatalf("release edit calls = %q, want v0.3.0 made the latest", e)
+	}
+}
+
+// A Release that is already the latest and newer than the newest the script
+// sees is not demoted: another publisher may have made it the latest meanwhile.
+func TestReleaseScriptDoesNotDemoteANewerLatest(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{
+		releases: "v0.1.0 v" + mainVersion,
+		tags:     backfillTag + " " + mainTag,
+		latest:   "v0.3.0",
+	})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("release edit calls = %q, want none: v0.3.0 is newer and stays the latest", e)
+	}
+}
+
+// Only tags of the form vMAJOR.MINOR.PATCH are releases of the script: a
+// published 1.0.0 (no v) must not decide the latest nor make a publish non-latest.
+func TestReleaseScriptIgnoresTagsThatAreNotVersions(t *testing.T) {
+	for _, other := range []string{"1.0.0", "v2", "v1.0.0-rc.1", "latest", "v01.0.0"} {
+		t.Run(other, func(t *testing.T) {
+			ok, calls := runReleaseScript(t, scriptRun{releases: other + " v0.1.0", tags: backfillTag, latest: "v0.1.0"})
+			if !ok {
+				t.Fatal("release.sh failed")
+			}
+			assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+			for _, e := range withPrefix(calls, "release edit ") {
+				t.Fatalf("release edit call = %q, want none: %q is not a release version", e, other)
+			}
+		})
 	}
 }
 
