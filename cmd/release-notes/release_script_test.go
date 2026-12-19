@@ -60,6 +60,8 @@ if [ "$1" = api ]; then
   for f in $FAKE_FAIL; do
     case "$*" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
   done
+  # Deleting a Release by id.
+  case " $* " in *" DELETE "*) exit 0 ;; esac
   # Creating a tag: remember it, so the lookups after it see it.
   case " $* " in
     *" POST "*)
@@ -76,9 +78,11 @@ case "$1 $2" in
   "release view")
     # FAKE_VIEW_ERROR: the lookup fails for a reason other than a missing Release.
     if [ -n "$FAKE_VIEW_ERROR" ]; then echo "$FAKE_VIEW_ERROR" >&2; exit 1; fi
-    for t in $FAKE_RELEASES; do [ "$t" = "$3" ] && exit 0; done
+    # --json isDraft --jq .isDraft: true for the tags in FAKE_DRAFTS.
+    for t in $FAKE_DRAFTS; do [ "$t" = "$3" ] && { echo true; exit 0; }; done
+    for t in $FAKE_RELEASES; do [ "$t" = "$3" ] && { echo false; exit 0; }; done
     # A Release the script created is there for the calls that follow.
-    grep -q "^release create $3 " "$GH_LOG" && exit 0
+    grep -q "^release create $3 " "$GH_LOG" && { echo false; exit 0; }
     echo "release not found" >&2
     exit 1
     ;;
@@ -108,6 +112,7 @@ case "$2" in
     echo "no commit found" >&2
     exit 1
     ;;
+  */releases/tags/*) echo "${FAKE_RELEASE_ID:-4242}" ;;
   */releases/latest)
     # The latest Release is the last one a release edit made latest, else
     # FAKE_LATEST. The first FAKE_EDIT_IGNORE edits have no effect.
@@ -149,6 +154,10 @@ type scriptRun struct {
 	viewError, latest string
 	// editIgnore is how many release edit calls GitHub accepts without effect.
 	editIgnore string
+	// drafts are tags whose Release exists as a draft. The back-fill is set by
+	// default; these leave BACKFILL_VERSION or BACKFILL_COMMIT empty.
+	drafts                                    string
+	emptyBackfillVersion, emptyBackfillCommit bool
 	// versionFile, when set, replaces the version of the pushed commit (0.2.0).
 	versionFile string
 }
@@ -184,11 +193,12 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 	if r.ref == "" {
 		r.ref = "refs/heads/main"
 	}
-	if r.backfillVersion == "" {
-		r.backfillVersion = "0.1.0"
+	backfillVersion, backfillCommitEnv := r.backfillVersion, r.backfillCommit
+	if backfillVersion == "" && !r.emptyBackfillVersion {
+		backfillVersion = "0.1.0"
 	}
-	if r.backfillCommit == "" {
-		r.backfillCommit = backfillCommit
+	if backfillCommitEnv == "" && !r.emptyBackfillCommit {
+		backfillCommitEnv = backfillCommit
 	}
 	if r.versionFile == "" {
 		r.versionFile = versionFile(t, mainVersion+"\n")
@@ -203,8 +213,8 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"REPO=owner/repo",
 		"REF="+r.ref,
 		"PUSHED_COMMIT="+pushedCommit,
-		"BACKFILL_VERSION="+r.backfillVersion,
-		"BACKFILL_COMMIT="+r.backfillCommit,
+		"BACKFILL_VERSION="+backfillVersion,
+		"BACKFILL_COMMIT="+backfillCommitEnv,
 		"FAKE_RELEASES="+r.releases,
 		"FAKE_RELEASES_AFTER="+r.releasesAfter,
 		"FAKE_TAGS="+r.tags,
@@ -215,6 +225,7 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"FAKE_VIEW_ERROR="+r.viewError,
 		"FAKE_LATEST="+r.latest,
 		"FAKE_EDIT_IGNORE="+r.editIgnore,
+		"FAKE_DRAFTS="+r.drafts,
 		"VERSION_FILE="+r.versionFile,
 		"CHANGELOG_FILE="+changelog,
 	)
@@ -315,7 +326,7 @@ func TestReleaseScriptFirstPushPublishesBackfillThenVersion(t *testing.T) {
 	}
 	assertPublished(t, calls, "v0.1.0", backfillCommit)
 	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
-	if d := withPrefix(calls, "release delete "); len(d) != 0 {
+	if d := withPrefix(calls, "api -X DELETE "); len(d) != 0 {
 		t.Fatalf("deleted a Release on the happy path: %q", d)
 	}
 	// Both are created not latest; each is then marked, the newer one last.
@@ -364,25 +375,59 @@ func TestReleaseScriptBackfillOfTheCurrentVersion(t *testing.T) {
 	assertPublished(t, calls, "v0.1.0", backfillCommit)
 }
 
-// A tag without a Release is a withdrawn back-fill, whichever commit it names:
-// nothing is published for it and nothing fails; the version is still released.
-func TestReleaseScriptWithdrawnBackfill(t *testing.T) {
-	for name, tags := range map[string]string{
-		"tag on the back-fill commit": backfillTag,
-		"tag on another commit":       "v0.1.0=" + otherCommit,
+// A back-fill tag without a Release, on the back-fill commit, is an interrupted
+// publication: the Release is created on that tag (no new tag), and the version
+// of main is released after it.
+func TestReleaseScriptResumesAnInterruptedBackfill(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{tags: backfillTag})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	all := created(calls)
+	if len(all) != 2 || !strings.HasPrefix(all[0], "release create v0.1.0 --repo owner/repo --verify-tag ") || !strings.HasPrefix(all[1], "release create v"+mainVersion+" ") {
+		t.Fatalf("release create calls = %q, want v0.1.0 (on its tag) and then v%s", all, mainVersion)
+	}
+	for _, p := range tagPosts(calls) {
+		if strings.Contains(p, "refs/tags/v0.1.0 ") {
+			t.Fatalf("created a tag that already exists: %q", p)
+		}
+	}
+}
+
+// With BACKFILL_VERSION and BACKFILL_COMMIT both empty the back-fill is
+// withdrawn: only the version of main is released and v0.1.0 is not looked at.
+func TestReleaseScriptWithoutBackfillReleasesOnlyTheVersion(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{emptyBackfillVersion: true, emptyBackfillCommit: true, tags: backfillTag})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v"+mainVersion+" ") {
+		t.Fatalf("release create calls = %q, want only v%s", got, mainVersion)
+	}
+	if v := withPrefix(calls, "release view v0.1.0 "); len(v) != 0 {
+		t.Fatalf("looked up the withdrawn back-fill: %q", v)
+	}
+}
+
+// A Release that exists as a draft is not published: the script stops with an
+// error before touching which Release is the latest.
+func TestReleaseScriptStopsOnADraftRelease(t *testing.T) {
+	// Tags are given so that, treated as published, a draft would pass every
+	// other check and the script would go on to change Latest.
+	for name, r := range map[string]scriptRun{
+		"draft of the version":   {releases: "v0.1.0", tags: backfillTag + " " + mainTag, latest: "v0.1.0", drafts: "v" + mainVersion},
+		"draft of the back-fill": {tags: backfillTag, drafts: "v0.1.0"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ok, calls := runReleaseScript(t, scriptRun{tags: tags})
-			if !ok {
-				t.Fatal("release.sh failed, want a clean exit")
+			ok, calls := runReleaseScript(t, r)
+			if ok {
+				t.Fatal("release.sh succeeded, want a failure")
 			}
-			if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v"+mainVersion+" ") {
-				t.Fatalf("release create calls = %q, want only v%s", got, mainVersion)
+			if c := created(calls); len(c) != 0 {
+				t.Fatalf("published despite the draft: %q", c)
 			}
-			for _, p := range tagPosts(calls) {
-				if strings.Contains(p, "v0.1.0") {
-					t.Fatalf("created the tag of a withdrawn back-fill: %q", p)
-				}
+			if e := withPrefix(calls, "release edit "); len(e) != 0 {
+				t.Fatalf("release edit calls = %q, want none: a draft is not a published Release", e)
 			}
 		})
 	}
@@ -600,7 +645,7 @@ func TestReleaseScriptStopsWhenTheReleaseLookupFails(t *testing.T) {
 	} {
 		t.Run(msg, func(t *testing.T) {
 			// The back-fill tag exists: if the failure counted as a missing
-			// Release the back-fill would be taken as withdrawn and succeed.
+			// Release, the script would go on to publish on that tag.
 			ok, calls := runReleaseScript(t, scriptRun{tags: backfillTag, viewError: msg})
 			if ok {
 				t.Fatal("release.sh succeeded, want a failure")
@@ -615,17 +660,18 @@ func TestReleaseScriptStopsWhenTheReleaseLookupFails(t *testing.T) {
 	}
 }
 
-// A withdrawn back-fill of the version in VERSION does not make every push fail:
-// the main pass is skipped, since its release is the back-fill.
+// When VERSION is the back-filled version the main pass is skipped, since its
+// release is the back-fill: a second pass would find its tag on another commit.
 func TestReleaseScriptSkipsMainPassWhenVersionIsTheBackfill(t *testing.T) {
-	ok, calls := runReleaseScript(t, scriptRun{versionFile: versionFile(t, "0.1.0\n"), tags: backfillTag, latest: "v0.1.0"})
+	ok, calls := runReleaseScript(t, scriptRun{versionFile: versionFile(t, "0.1.0\n"), tags: backfillTag})
 	if !ok {
 		t.Fatal("release.sh failed, want a clean exit")
 	}
-	if got := created(calls); len(got) != 0 {
-		t.Fatalf("published a withdrawn back-fill: %q", got)
+	if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v0.1.0 ") {
+		t.Fatalf("release create calls = %q, want only the back-fill, resumed on its tag", got)
 	}
-	if len(withPrefix(calls, "release view v0.1.0 ")) != 1 {
+	// The second pass would look up v0.1.0 again, and its tag is on another commit.
+	if n := len(withPrefix(calls, "release view v0.1.0 ")); n != 1 {
 		t.Fatalf("gh calls = %q, want v0.1.0 looked up once, not a second pass", calls)
 	}
 }
@@ -637,9 +683,26 @@ func TestReleaseScriptDeletesReleaseWhenTagMoved(t *testing.T) {
 	if ok {
 		t.Fatal("release.sh succeeded, want a failure")
 	}
-	want := "release delete v" + mainVersion + " --repo owner/repo --yes"
-	if d := withPrefix(calls, "release delete "); len(d) != 1 || d[0] != want {
-		t.Fatalf("release delete calls = %q, want %q (the tag is kept)", d, want)
+	// The Release is deleted by the id read right after it was created, and the
+	// tag is kept.
+	create, idLookup, reread, del := -1, -1, -1, -1
+	for i, c := range calls {
+		switch {
+		case strings.HasPrefix(c, "release create v"+mainVersion+" "):
+			create = i
+		case c == "api repos/owner/repo/releases/tags/v"+mainVersion+" --jq .id":
+			idLookup = i
+		case c == "api repos/owner/repo/commits/v"+mainVersion+" --jq .sha" && create >= 0:
+			reread = i
+		case c == "api -X DELETE repos/owner/repo/releases/4242":
+			del = i
+		}
+	}
+	if create < 0 || idLookup < create || reread < idLookup || del < reread {
+		t.Fatalf("gh calls = %q, want create, id lookup, tag read and DELETE of releases/4242 in that order", calls)
+	}
+	if d := withPrefix(calls, "release delete "); len(d) != 0 {
+		t.Fatalf("deleted a Release by tag name: %q", d)
 	}
 	for _, c := range calls {
 		if strings.Contains(c, "cleanup-tag") || strings.HasPrefix(c, "api --method DELETE") {
@@ -654,7 +717,7 @@ func TestReleaseScriptDeletesReleaseWhenTagCannotBeReread(t *testing.T) {
 	if ok {
 		t.Fatal("release.sh succeeded, want a failure")
 	}
-	if len(withPrefix(calls, "release delete ")) != 1 {
+	if n := len(withPrefix(calls, "api -X DELETE repos/owner/repo/releases/")); n != 1 {
 		t.Fatalf("gh calls = %q, want the Release deleted", calls)
 	}
 }
@@ -667,7 +730,7 @@ func TestReleaseScriptDeletesBackfillReleaseWhenItsTagMoved(t *testing.T) {
 	if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v0.1.0 ") {
 		t.Fatalf("release create calls = %q, want only the back-fill, then the failure", got)
 	}
-	if len(withPrefix(calls, "release delete v0.1.0 ")) != 1 {
+	if len(withPrefix(calls, "api -X DELETE repos/owner/repo/releases/")) != 1 {
 		t.Fatalf("gh calls = %q, want the Release of v0.1.0 deleted", calls)
 	}
 }
@@ -684,6 +747,9 @@ func TestReleaseScriptRefuses(t *testing.T) {
 		{"a tag ref", scriptRun{ref: "refs/tags/v0.2.0"}},
 		{"back-fill commit not on main", scriptRun{compare: "diverged"}},
 		{"back-fill commit after main", scriptRun{compare: "behind"}},
+		{"back-fill tag without a Release on another commit", scriptRun{tags: "v0.1.0=" + otherCommit}},
+		{"only BACKFILL_VERSION empty", scriptRun{emptyBackfillVersion: true}},
+		{"only BACKFILL_COMMIT empty", scriptRun{emptyBackfillCommit: true}},
 		{"back-fill published on another commit", scriptRun{releases: "v0.1.0", tags: "v0.1.0=" + otherCommit}},
 		{"version published but its tag not in the history", scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, tagCompare: "diverged"}},
 		{"version published but its tag after the commit", scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, tagCompare: "behind"}},

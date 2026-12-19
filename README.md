@@ -135,7 +135,7 @@ promoción de `development` a `main`, junto con su entrada en
 [`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow
 `Release` crea el tag `vX.Y.Z` de esa versión sobre ese commit y el Release en GitHub con la sección
 de esa versión del CHANGELOG; si la versión no tiene sección, falla en vez de publicar
-un Release vacío. El `v0.1.0`, lo que había en producción al empezar a versionar, lo publica el mismo workflow en el primer push a `main`, antes de la versión de ese push, y una sola vez; si se borra su Release y se deja el tag, queda retirado. `development` no publica releases. `/health` devuelve la versión y el commit que corre. Mientras
+un Release vacío. El `v0.1.0`, lo que había en producción al empezar a versionar, lo publica el mismo workflow en el primer push a `main`, antes de la versión de ese push, y una sola vez; si una publicación se interrumpe y queda el tag sin Release, el siguiente push la completa sobre ese tag. Para retirar el back-fill se dejan vacíos `BACKFILL_VERSION` y `BACKFILL_COMMIT` en `release.yml`. `development` no publica releases. `/health` devuelve la versión y el commit que corre. Mientras
 estemos en 0.x, una funcionalidad nueva sube el número del medio y un arreglo, el
 último; la 1.0.0 es la v1.0 Lite.
 

@@ -5,14 +5,16 @@ name: Release
 # in cmd/release-notes.
 #
 # Push to main: first the back-fill, v0.1.0 on the commit of main that was in
-# production when versioning started: published once, withdrawn if its tag exists
-# without a Release (deleting the Release and keeping the tag withdraws it), and
-# left alone once its Release exists. Then the version in
+# production when versioning started: published once, completed on its tag if a
+# publication was interrupted and left the tag without a Release, and left alone
+# once its Release exists. It is withdrawn by leaving BACKFILL_VERSION and
+# BACKFILL_COMMIT both empty below (one empty and not the other is an error). A
+# Release that exists as a draft stops the run. Then the version in
 # internal/version/VERSION on the pushed commit, with that version's section of
 # CHANGELOG.md as notes, unless its Release already exists (a promotion without a
 # bump does nothing). Each tag is created on its commit and its Release is
-# published with --verify-tag; if the tag is moved meanwhile, the Release is
-# deleted and the run fails. The newest published version stays the latest.
+# published with --verify-tag; if the tag is moved meanwhile, that Release is
+# deleted by its id and the run fails. The newest published version stays the latest.
 #
 # development has no releases: only main is released.
 on:

@@ -6,9 +6,13 @@
 # was released before this workflow existed (v0.1.0). Its rules:
 #   - if its Release exists, nothing is published, and its tag must point at
 #     BACKFILL_COMMIT;
-#   - if its tag exists without a Release, the back-fill is withdrawn (deleting
-#     the Release and keeping the tag withdraws it) and nothing is published;
+#   - if its tag exists without a Release (an interrupted publication), the
+#     Release is created on it, as long as the tag points at BACKFILL_COMMIT; a
+#     tag on another commit is an error, as it is for the version of main;
 #   - otherwise BACKFILL_COMMIT must be an ancestor of main.
+# The back-fill is withdrawn by leaving BACKFILL_VERSION and BACKFILL_COMMIT both
+# empty in the workflow: the step is then skipped. One empty and not the other is
+# an error.
 # Then the version in internal/version/VERSION on the pushed commit, with the same
 # steps. A version whose Release exists is left alone, and its tag must be in the
 # history of the pushed commit. A push that keeps the version does nothing.
@@ -16,8 +20,8 @@
 # A Release is published with that version's section of CHANGELOG.md. The tag is
 # created on the commit through the API and the Release is published with
 # --verify-tag, so it can only use that tag. The tag is read again once the
-# Release exists: if it names another commit, the Release is deleted (the tag is
-# kept) and the script fails.
+# Release exists: if it names another commit, that Release is deleted by its id,
+# read right after it was created, and the tag is kept, and the script fails.
 #
 # Latest: a Release is always created with --latest=false, after its tag is
 # verified. Only ensure_latest marks the latest, after a Release is published and
@@ -32,8 +36,10 @@
 # than the pushed one. Recover by retrying the original run or by hand.
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
-# other error from the lookup stops the script. If VERSION is the back-filled
-# version, the back-fill is that release and the second step is skipped.
+# other error from the lookup stops the script. A Release that exists as a draft
+# is an error, before anything else is touched: it has to be published or
+# deleted by hand. If VERSION is the back-filled version, the back-fill is that
+# release and the second step is skipped.
 #
 # Inputs, all from the environment: REPO (owner/name), REF (the pushed ref),
 # PUSHED_COMMIT, BACKFILL_VERSION, BACKFILL_COMMIT, and GH_TOKEN for gh.
@@ -78,8 +84,17 @@ check_release() {
     exit 1
   fi
 }
-# Everything is checked before anything is published.
-check_release "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
+# Everything is checked before anything is published. The back-fill is either
+# fully set or fully empty.
+backfill=true
+if [ -z "${BACKFILL_VERSION:-}" ] && [ -z "${BACKFILL_COMMIT:-}" ]; then
+  backfill=false
+elif [ -z "${BACKFILL_VERSION:-}" ] || [ -z "${BACKFILL_COMMIT:-}" ]; then
+  echo "::error::BACKFILL_VERSION and BACKFILL_COMMIT must both be set or both be empty."
+  exit 1
+else
+  check_release "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
+fi
 check_release "$version" "$PUSHED_COMMIT"
 
 notes="$(mktemp)"
@@ -141,11 +156,17 @@ ensure_latest() {
 # release KIND VERSION COMMIT: KIND is "backfill" or "main".
 release() {
   local kind="$1" version="$2" commit="$3"
-  local tag="v$version" tagged status tag_refs tag_exists bound out first_line release_exists
+  local tag="v$version" tagged status tag_refs tag_exists bound out first_line release_exists release_id
 
   # A failed lookup is not a missing Release: only "release not found" is.
   release_exists=false
-  if out="$(gh release view "$tag" --repo "$REPO" 2>&1)"; then
+  if out="$(gh release view "$tag" --repo "$REPO" --json isDraft --jq .isDraft 2>&1)"; then
+    # A draft is not published: it is not treated as the Release, and Latest is
+    # not touched.
+    if [ "$out" = true ]; then
+      echo "::error::$tag exists as a draft Release. Publish or delete it, then rerun."
+      exit 1
+    fi
     release_exists=true
   else
     case "$out" in
@@ -192,12 +213,8 @@ release() {
       ;;
   esac
 
-  if [ "$kind" = backfill ] && [ "$tag_exists" = true ]; then
-    echo "::notice::$tag exists without a Release; the back-fill is withdrawn and nothing is published."
-    return 0
-  fi
-
-  # A tag created by hand must point at the same commit.
+  # A tag without a Release must point at the same commit: for the back-fill it
+  # is an interrupted publication, and the Release is created on it below.
   if [ "$tag_exists" = true ]; then
     tagged="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"
     if [ "$tagged" != "$commit" ]; then
@@ -226,13 +243,15 @@ release() {
   fi
   gh release create "$tag" --repo "$REPO" --verify-tag --title "$tag" \
     --notes-file "$notes" --latest=false
+  # The id of the Release just created, to clean it up by id and not by tag name.
+  release_id="$(gh api "repos/$REPO/releases/tags/$tag" --jq .id)"
 
   # Read the tag again: if it was moved while publishing, the Release describes
-  # another commit. Delete the Release and keep the tag.
+  # another commit. Delete that Release by id and keep the tag.
   bound=""
   bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)" || bound=""
   if [ "$bound" != "$commit" ]; then
-    gh release delete "$tag" --repo "$REPO" --yes
+    gh api -X DELETE "repos/$REPO/releases/$release_id" > /dev/null
     echo "::error::$tag does not point at $commit after publishing; the Release was deleted and the tag kept."
     exit 1
   fi
@@ -243,10 +262,14 @@ release() {
   ensure_latest "$version"
 }
 
-release backfill "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
+if [ "$backfill" = true ]; then
+  release backfill "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
+else
+  echo "::notice::The back-fill is withdrawn (BACKFILL_VERSION and BACKFILL_COMMIT are empty)."
+fi
 # When VERSION is the back-filled version, that release is the back-fill: a
 # second pass would read its tag on another commit and fail every push.
-if [ "$version" = "$BACKFILL_VERSION" ]; then
+if [ "$backfill" = true ] && [ "$version" = "$BACKFILL_VERSION" ]; then
   echo "::notice::VERSION is the back-filled version; nothing else to release."
 else
   release main "$version" "$PUSHED_COMMIT"
