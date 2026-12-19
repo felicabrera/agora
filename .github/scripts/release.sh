@@ -19,11 +19,13 @@
 # Release exists: if it names another commit, the Release is deleted (the tag is
 # kept) and the script fails.
 #
-# Latest: a Release is published as the latest unless a newer version is already
-# published. After a Release is published, and also when it already exists (a
-# retried run), the newest published version is made the latest if it is not, so
-# a retried run of an older version never takes it from a newer one and a run
-# that stopped before fixing Latest is completed by the next one.
+# Latest: a Release is always created with --latest=false, after its tag is
+# verified. Only ensure_latest marks the latest, after a Release is published and
+# also when it already exists (a retried run): the newest published version is
+# made the latest if it is not. A newer latest (a vMAJOR.MINOR.PATCH tag) is
+# never demoted, and a retried run of an older version never takes Latest from a
+# newer one. The state is read again after each change, up to three times, and
+# the script fails if the latest still is not the newest version.
 #
 # If the step of main creates the tag and stops before creating the Release, a
 # later push with the same VERSION fails on purpose: the tag names a commit other
@@ -53,8 +55,14 @@ fi
 
 # Only the surrounding ASCII whitespace (space, \t, \n, \v, \f, \r) is trimmed,
 # as releaseVersion does, so a VERSION with spaces or lines inside, or with a
-# Unicode space such as U+00A0, is rejected below.
-version="$(< "${VERSION_FILE:-internal/version/VERSION}")"
+# Unicode space such as U+00A0, is rejected below. A NUL byte is rejected before
+# the file is read: bash drops it silently, and the file would pass as another.
+version_file="${VERSION_FILE:-internal/version/VERSION}"
+if [ "$(wc -c < "$version_file")" -ne "$(tr -d '\000' < "$version_file" | wc -c)" ]; then
+  echo "::error::VERSION contains a NUL byte."
+  exit 1
+fi
+version="$(< "$version_file")"
 version="${version#"${version%%[![:space:]]*}"}"
 version="${version%"${version##*[![:space:]]}"}"
 changelog="${CHANGELOG_FILE:-CHANGELOG.md}"
@@ -85,32 +93,55 @@ published_versions() {
 }
 
 # ensure_latest VERSION: the newest published version, VERSION included, is the
-# latest Release; if it is not, it is made so. A repository with no latest
-# Release answers 404, which counts as none.
+# latest Release; if it is not, it is made so. Each round reads the releases and
+# the latest again, so a change made by another publisher in between is seen. It
+# fails if three rounds do not leave the newest version as the latest.
+#
+# A newer latest is never demoted, but only a vMAJOR.MINOR.PATCH tag counts: a
+# latest such as 1.0.0 (no v) is not a release of this script. A repository with
+# no latest Release answers HTTP 404, which counts as none; any other failure of
+# that lookup stops the script.
 ensure_latest() {
-  local published highest current
-  published="$(published_versions)"
-  # shellcheck disable=SC2086 # one version per line, split on purpose
-  highest="$(printf '%s\n' "$1" $published | sort -V | tail -n 1)"
-  current=""
-  current="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null)" || current=""
-  # Never demote a newer latest: a Release this run did not see (another
-  # publisher) may have been marked latest after the list above.
-  if [[ ${current#v} =~ $semver ]] && [ "${current#v}" != "$highest" ] \
-     && [ "$(printf '%s\n' "${current#v}" "$highest" | sort -V | tail -n 1)" = "${current#v}" ]; then
-    echo "::notice::$current is newer than v$highest and stays the latest."
-    return 0
-  fi
-  if [ "$current" != "v$highest" ]; then
+  local round published highest current out
+  for round in 1 2 3 4; do
+    published="$(published_versions)"
+    # shellcheck disable=SC2086 # one version per line, split on purpose
+    highest="$(printf '%s\n' "$1" $published | sort -V | tail -n 1)"
+    current=""
+    if out="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>&1)"; then
+      current="$out"
+    else
+      case "$out" in
+        *"HTTP 404"*) ;;
+        *)
+          echo "::error::Could not read the latest Release: ${out%%$'\n'*}"
+          exit 1
+          ;;
+      esac
+    fi
+    if [[ $current == v* ]] && [[ ${current#v} =~ $semver ]] && [ "${current#v}" != "$highest" ] \
+       && [ "$(printf '%s\n' "${current#v}" "$highest" | sort -V | tail -n 1)" = "${current#v}" ]; then
+      echo "::notice::$current is newer than v$highest and stays the latest."
+      return 0
+    fi
+    if [ "$current" = "v$highest" ]; then
+      return 0
+    fi
+    # The fourth round only checks: three edits is all it takes to give up.
+    if [ "$round" -eq 4 ]; then
+      break
+    fi
     gh release edit "v$highest" --repo "$REPO" --latest
-    echo "::notice::v$highest is the newest published version and is now the latest."
-  fi
+    echo "::notice::v$highest is the newest published version; marked as the latest (round $round)."
+  done
+  echo "::error::v$highest is the newest published version but the latest is still '${current:-none}' after three attempts."
+  exit 1
 }
 
 # release KIND VERSION COMMIT: KIND is "backfill" or "main".
 release() {
   local kind="$1" version="$2" commit="$3"
-  local tag="v$version" tagged status tag_refs tag_exists published highest latest bound out first_line release_exists
+  local tag="v$version" tagged status tag_refs tag_exists bound out first_line release_exists
 
   # A failed lookup is not a missing Release: only "release not found" is.
   release_exists=false
@@ -188,22 +219,13 @@ release() {
 
   go run ./cmd/release-notes -version "$version" -changelog "$changelog" > "$notes"
 
-  # A retried run of an older version must not take Latest from a newer one.
-  latest=true
-  published="$(published_versions)"
-  # shellcheck disable=SC2086 # one version per line, split on purpose
-  highest="$(printf '%s\n' "$version" $published | sort -V | tail -n 1)"
-  if [ "$highest" != "$version" ]; then
-    latest=false
-  fi
-
   # The tag is created on the commit here, and --verify-tag makes the Release use
   # that tag instead of creating one, so there is no --target to be ignored.
   if [ "$tag_exists" = false ]; then
     gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" > /dev/null
   fi
   gh release create "$tag" --repo "$REPO" --verify-tag --title "$tag" \
-    --notes-file "$notes" --latest="$latest"
+    --notes-file "$notes" --latest=false
 
   # Read the tag again: if it was moved while publishing, the Release describes
   # another commit. Delete the Release and keep the tag.
@@ -216,8 +238,8 @@ release() {
   fi
   echo "::notice::Published $tag on $commit."
 
-  # A newer version may have been published while this one was. Whatever the
-  # order of the runs, the newest published version ends up as the latest.
+  # The Release is created not latest. Whatever the order of the runs, the newest
+  # published version ends up as the latest, and nothing else marks it.
   ensure_latest "$version"
 }
 

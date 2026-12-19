@@ -109,8 +109,9 @@ case "$2" in
     exit 1
     ;;
   */releases/latest)
-    # The latest Release is the last one a call made latest, else FAKE_LATEST.
-    latest_tag="$(grep -E '^release (create .* --latest=true|edit .* --latest)$' "$GH_LOG" | tail -n 1 | cut -d' ' -f3)"
+    # The latest Release is the last one a release edit made latest, else
+    # FAKE_LATEST. The first FAKE_EDIT_IGNORE edits have no effect.
+    latest_tag="$(grep -E '^release edit .* --latest$' "$GH_LOG" | tail -n +$((${FAKE_EDIT_IGNORE:-0} + 1)) | tail -n 1 | cut -d' ' -f3)"
     latest_tag="${latest_tag:-$FAKE_LATEST}"
     [ -n "$latest_tag" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
     echo "$latest_tag"
@@ -146,6 +147,8 @@ type scriptRun struct {
 	// viewError makes the Release lookup fail with this message; latest is the
 	// tag GitHub has as the latest Release before the script changes anything.
 	viewError, latest string
+	// editIgnore is how many release edit calls GitHub accepts without effect.
+	editIgnore string
 	// versionFile, when set, replaces the version of the pushed commit (0.2.0).
 	versionFile string
 }
@@ -211,6 +214,7 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"FAKE_MOVED="+r.moved,
 		"FAKE_VIEW_ERROR="+r.viewError,
 		"FAKE_LATEST="+r.latest,
+		"FAKE_EDIT_IGNORE="+r.editIgnore,
 		"VERSION_FILE="+r.versionFile,
 		"CHANGELOG_FILE="+changelog,
 	)
@@ -272,14 +276,15 @@ func tagPosts(calls []string) []string {
 }
 
 // assertPublished checks the release create call of tag: made with --verify-tag
-// and no --target, ending in latest, and preceded by the creation of the tag on
+// and no --target, never as the latest (only ensure_latest marks it), and
+// preceded by the creation of the tag on
 // commit.
-func assertPublished(t *testing.T, calls []string, tag, commit, latest string) {
+func assertPublished(t *testing.T, calls []string, tag, commit string) {
 	t.Helper()
 	got := createdFor(calls, tag)
 	want := "release create " + tag + " --repo owner/repo --verify-tag --title " + tag + " --notes-file "
-	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+latest) {
-		t.Fatalf("release create call = %q, want %q... %s", got, want, latest)
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " --latest=false") {
+		t.Fatalf("release create call = %q, want %q... --latest=false", got, want)
 	}
 	if strings.Contains(got, "--target") {
 		t.Fatalf("release create call = %q, want no --target: the tag is made first", got)
@@ -308,13 +313,15 @@ func TestReleaseScriptFirstPushPublishesBackfillThenVersion(t *testing.T) {
 	if len(all) != 2 || !strings.HasPrefix(all[0], "release create v0.1.0 ") || !strings.HasPrefix(all[1], "release create v"+mainVersion+" ") {
 		t.Fatalf("release create calls = %q, want v0.1.0 and then v%s", all, mainVersion)
 	}
-	assertPublished(t, calls, "v0.1.0", backfillCommit, "--latest=true")
-	assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+	assertPublished(t, calls, "v0.1.0", backfillCommit)
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
 	if d := withPrefix(calls, "release delete "); len(d) != 0 {
 		t.Fatalf("deleted a Release on the happy path: %q", d)
 	}
-	if e := withPrefix(calls, "release edit "); len(e) != 0 {
-		t.Fatalf("edited a Release with nothing newer published: %q", e)
+	// Both are created not latest; each is then marked, the newer one last.
+	want := []string{"release edit v0.1.0 --repo owner/repo --latest", "release edit v" + mainVersion + " --repo owner/repo --latest"}
+	if e := withPrefix(calls, "release edit "); strings.Join(e, "|") != strings.Join(want, "|") {
+		t.Fatalf("release edit calls = %q, want %q", e, want)
 	}
 }
 
@@ -326,7 +333,7 @@ func TestReleaseScriptPublishedBackfillIsNotRepeated(t *testing.T) {
 	if got := created(calls); len(got) != 1 || !strings.HasPrefix(got[0], "release create v"+mainVersion+" ") {
 		t.Fatalf("release create calls = %q, want only v%s", got, mainVersion)
 	}
-	assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
 }
 
 func TestReleaseScriptDoesNothingWhenEverythingIsPublished(t *testing.T) {
@@ -354,7 +361,7 @@ func TestReleaseScriptBackfillOfTheCurrentVersion(t *testing.T) {
 	if got := created(calls); len(got) != 1 {
 		t.Fatalf("release create calls = %q, want only v0.1.0", got)
 	}
-	assertPublished(t, calls, "v0.1.0", backfillCommit, "--latest=true")
+	assertPublished(t, calls, "v0.1.0", backfillCommit)
 }
 
 // A tag without a Release is a withdrawn back-fill, whichever commit it names:
@@ -392,24 +399,30 @@ func TestReleaseScriptUsesHandMadeTagOnSameCommit(t *testing.T) {
 	}
 }
 
-// A retried run of an older version must not take Latest from a newer release.
-func TestReleaseScriptLatestDependsOnPublishedReleases(t *testing.T) {
+// A Release is created not latest and then marked by ensure_latest, which marks
+// the newest published version: a retried run of an older version must not take
+// Latest from a newer release. The edit shows which version it marked.
+func TestReleaseScriptMarksTheNewestPublishedVersionAsLatest(t *testing.T) {
 	tests := []struct {
-		name, releases, latest string
+		name, releases, latest, wantEdit string
 	}{
-		{"no releases", "", "--latest=true"},
-		{"only older releases", "v0.0.1 v0.0.9", "--latest=true"},
-		{"a newer release", "v9.0.0", "--latest=false"},
-		{"a newer release among older ones", "v0.0.1 v9.0.0 v0.0.9", "--latest=false"},
-		{"a newer release past the first page", "v0.0.1 v9.0.0", "--latest=false"},
+		{"no releases", "", "", mainVersion},
+		{"only older releases", "v0.0.1 v0.0.9", "v0.0.9", mainVersion},
+		{"a newer release", "v9.0.0", "v0.0.1", "9.0.0"},
+		{"a newer release among older ones", "v0.0.1 v9.0.0 v0.0.9", "v0.0.1", "9.0.0"},
+		{"a newer release past the first page", "v0.0.1 v9.0.0", "v0.0.1", "9.0.0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ok, calls := runReleaseScript(t, scriptRun{releases: tt.releases})
+			ok, calls := runReleaseScript(t, scriptRun{releases: tt.releases, latest: tt.latest})
 			if !ok {
 				t.Fatal("release.sh failed")
 			}
-			assertPublished(t, calls, "v"+mainVersion, pushedCommit, tt.latest)
+			assertPublished(t, calls, "v"+mainVersion, pushedCommit)
+			e := withPrefix(calls, "release edit ")
+			if want := "release edit v" + tt.wantEdit + " --repo owner/repo --latest"; len(e) == 0 || e[len(e)-1] != want {
+				t.Fatalf("release edit calls = %q, want the last one %q", e, want)
+			}
 		})
 	}
 }
@@ -421,20 +434,21 @@ func TestReleaseScriptRestoresLatestOfTheNewestRelease(t *testing.T) {
 	if !ok {
 		t.Fatal("release.sh failed")
 	}
-	assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
 	edits := withPrefix(calls, "release edit ")
 	if len(edits) != 1 || edits[0] != "release edit v9.0.0 --repo owner/repo --latest" {
 		t.Fatalf("release edit calls = %q, want v9.0.0 made the latest", edits)
 	}
 }
 
-func TestReleaseScriptKeepsLatestWhenOursIsTheNewest(t *testing.T) {
+func TestReleaseScriptMarksOursWhenItIsTheNewest(t *testing.T) {
 	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, latest: "v0.1.0", releasesAfter: "v0.1.0 v" + mainVersion})
 	if !ok {
 		t.Fatal("release.sh failed")
 	}
-	if e := withPrefix(calls, "release edit "); len(e) != 0 {
-		t.Fatalf("edited a Release: %q", e)
+	want := "release edit v" + mainVersion + " --repo owner/repo --latest"
+	if e := withPrefix(calls, "release edit "); len(e) != 1 || e[0] != want {
+		t.Fatalf("release edit calls = %q, want only %q", e, want)
 	}
 }
 
@@ -474,7 +488,7 @@ func TestReleaseScriptDoesNotDemoteANewerLatest(t *testing.T) {
 }
 
 // Only tags of the form vMAJOR.MINOR.PATCH are releases of the script: a
-// published 1.0.0 (no v) must not decide the latest nor make a publish non-latest.
+// published 1.0.0 (no v) must not decide which version is marked as the latest.
 func TestReleaseScriptIgnoresTagsThatAreNotVersions(t *testing.T) {
 	for _, other := range []string{"1.0.0", "v2", "v1.0.0-rc.1", "latest", "v01.0.0"} {
 		t.Run(other, func(t *testing.T) {
@@ -482,11 +496,87 @@ func TestReleaseScriptIgnoresTagsThatAreNotVersions(t *testing.T) {
 			if !ok {
 				t.Fatal("release.sh failed")
 			}
-			assertPublished(t, calls, "v"+mainVersion, pushedCommit, "--latest=true")
+			assertPublished(t, calls, "v"+mainVersion, pushedCommit)
+			want := "release edit v" + mainVersion + " --repo owner/repo --latest"
 			for _, e := range withPrefix(calls, "release edit ") {
-				t.Fatalf("release edit call = %q, want none: %q is not a release version", e, other)
+				if e != want {
+					t.Fatalf("release edit call = %q, want only %q: %q is not a release version", e, want, other)
+				}
 			}
 		})
+	}
+}
+
+// A Latest that is not a vMAJOR.MINOR.PATCH tag is not a release of the script,
+// however high its number: it is replaced, not respected.
+func TestReleaseScriptReplacesALatestWithoutTheVPrefix(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{
+		releases: "v0.1.0 v" + mainVersion,
+		tags:     backfillTag + " " + mainTag,
+		latest:   "1.0.0",
+	})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	want := "release edit v" + mainVersion + " --repo owner/repo --latest"
+	if e := withPrefix(calls, "release edit "); len(e) == 0 || e[len(e)-1] != want {
+		t.Fatalf("release edit calls = %q, want %q: 1.0.0 must not be kept as the latest", e, want)
+	}
+}
+
+// Every Release is created not latest, whatever is published.
+func TestReleaseScriptCreatesReleasesNotLatest(t *testing.T) {
+	for _, r := range []scriptRun{{}, {releases: "v9.0.0", latest: "v9.0.0"}, {releases: "v0.0.1", latest: "v0.0.1"}} {
+		ok, calls := runReleaseScript(t, r)
+		if !ok {
+			t.Fatal("release.sh failed")
+		}
+		for _, c := range created(calls) {
+			if !strings.HasSuffix(c, " --latest=false") {
+				t.Fatalf("release create call = %q, want --latest=false", c)
+			}
+		}
+	}
+}
+
+// ensure_latest reads the state again after each edit: an edit that does not
+// take is repeated, and it gives up after three.
+func TestReleaseScriptRepeatsTheLatestEdit(t *testing.T) {
+	existing := scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, latest: "v0.1.0"}
+
+	t.Run("converges on the second attempt", func(t *testing.T) {
+		r := existing
+		r.editIgnore = "1"
+		ok, calls := runReleaseScript(t, r)
+		if !ok {
+			t.Fatal("release.sh failed")
+		}
+		if e := withPrefix(calls, "release edit "); len(e) != 2 {
+			t.Fatalf("release edit calls = %q, want 2", e)
+		}
+	})
+	t.Run("fails when the latest never takes", func(t *testing.T) {
+		r := existing
+		r.editIgnore = "99"
+		ok, calls := runReleaseScript(t, r)
+		if ok {
+			t.Fatal("release.sh succeeded, want a failure")
+		}
+		if e := withPrefix(calls, "release edit "); len(e) != 3 {
+			t.Fatalf("release edit calls = %q, want 3 and then the failure", e)
+		}
+	})
+}
+
+// A failed lookup of the latest Release (anything but a 404) is not "there is no
+// latest": the script stops without changing which Release is the latest.
+func TestReleaseScriptStopsWhenTheLatestLookupFails(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0 v" + mainVersion, tags: backfillTag + " " + mainTag, fail: "releases/latest"})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("release edit calls = %q, want none: the latest could not be read", e)
 	}
 }
 
@@ -610,6 +700,9 @@ func TestReleaseScriptRefuses(t *testing.T) {
 		{"tag lookup fails", with(published, func(r *scriptRun) { r.fail = "matching-refs/tags/v" + mainVersion })},
 		{"tag commit lookup fails on a tag of another commit", scriptRun{releases: "v0.1.0", tags: backfillTag + " v" + mainVersion + "=" + otherCommit, fail: "commits/v" + mainVersion}},
 		{"releases lookup fails", with(published, func(r *scriptRun) { r.fail = "releases" })},
+		{"latest lookup fails with an error other than 404", with(published, func(r *scriptRun) { r.fail = "releases/latest" })},
+		{"NUL byte after VERSION", with(published, func(r *scriptRun) { r.versionFile = versionFile(t, mainVersion+"\x00\n") })},
+		{"NUL byte inside VERSION", with(published, func(r *scriptRun) { r.versionFile = versionFile(t, "0.\x002.0\n") })},
 		{"compare lookup fails", scriptRun{fail: "compare"}},
 		{"tag creation fails", with(published, func(r *scriptRun) { r.fail = "git/refs" })},
 	}
