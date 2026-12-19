@@ -10,21 +10,24 @@
 #     Release is created on it, as long as the tag points at BACKFILL_COMMIT; a
 #     tag on another commit is an error, as it is for the version of main;
 #   - otherwise BACKFILL_COMMIT must be an ancestor of main.
-# The back-fill is withdrawn by leaving BACKFILL_VERSION and BACKFILL_COMMIT both
-# empty in the workflow: the step is then skipped. One empty and not the other is
-# an error.
+# The back-fill is withdrawn with BACKFILL_WITHDRAWN=true ("false" by default;
+# any other value is an error): the step is skipped, v0.1.0 is not looked at, and
+# if VERSION is the back-filled version that is an error, because that version
+# was withdrawn. BACKFILL_VERSION and BACKFILL_COMMIT are always set.
 # Then the version in internal/version/VERSION on the pushed commit, with the same
 # steps. A version whose Release exists is left alone, and its tag must be in the
 # history of the pushed commit. A push that keeps the version does nothing.
 #
 # A Release is published with that version's section of CHANGELOG.md. The tag is
-# created on the commit through the API and the Release is published with
-# --verify-tag, so it can only use that tag. The tag is read again once the
-# Release exists: if it names another commit, that Release is deleted by its id,
-# read right after it was created, and the tag is kept, and the script fails.
+# created on the commit through the API. The Release is created as a draft, with
+# its id read from the answer of the create (never from the tag), and the tag is
+# read again: if it does not name the commit, the draft is deleted by its id and
+# the script fails, so nothing is published without being verified. Only then is
+# the draft published, and the tag is read once more; if it moved meanwhile, that
+# Release is deleted by its id too. The tag is always kept.
 #
-# Latest: a Release is always created with --latest=false, after its tag is
-# verified. Only ensure_latest marks the latest, after a Release is published and
+# Latest: a Release is always created and published with make_latest=false. Only
+# ensure_latest marks the latest, and only a version whose tag is in main, after a Release is published and
 # also when it already exists (a retried run): the newest published version is
 # made the latest if it is not. A newer latest (a vMAJOR.MINOR.PATCH tag) is
 # never demoted, and a retried run of an older version never takes Latest from a
@@ -39,10 +42,12 @@
 # other error from the lookup stops the script. A Release that exists as a draft
 # is an error, before anything else is touched: it has to be published or
 # deleted by hand. If VERSION is the back-filled version, the back-fill is that
-# release and the second step is skipped.
+# release and the second step is skipped; if the back-fill is withdrawn, it is an
+# error.
 #
 # Inputs, all from the environment: REPO (owner/name), REF (the pushed ref),
-# PUSHED_COMMIT, BACKFILL_VERSION, BACKFILL_COMMIT, and GH_TOKEN for gh.
+# PUSHED_COMMIT, BACKFILL_VERSION, BACKFILL_COMMIT, BACKFILL_WITHDRAWN (optional,
+# false by default), and GH_TOKEN for gh.
 # VERSION_FILE and CHANGELOG_FILE override internal/version/VERSION and
 # CHANGELOG.md, for the tests.
 # It fails instead of publishing when the ref is not main, a version is not
@@ -84,18 +89,22 @@ check_release() {
     exit 1
   fi
 }
-# Everything is checked before anything is published. The back-fill is either
-# fully set or fully empty.
-backfill=true
-if [ -z "${BACKFILL_VERSION:-}" ] && [ -z "${BACKFILL_COMMIT:-}" ]; then
-  backfill=false
-elif [ -z "${BACKFILL_VERSION:-}" ] || [ -z "${BACKFILL_COMMIT:-}" ]; then
-  echo "::error::BACKFILL_VERSION and BACKFILL_COMMIT must both be set or both be empty."
-  exit 1
-else
-  check_release "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
-fi
+# Everything is checked before anything is published. The back-fill values are
+# always checked, withdrawn or not.
+check_release "${BACKFILL_VERSION:-}" "${BACKFILL_COMMIT:-}"
 check_release "$version" "$PUSHED_COMMIT"
+withdrawn="${BACKFILL_WITHDRAWN-false}"
+case "$withdrawn" in
+  true | false) ;;
+  *)
+    echo "::error::BACKFILL_WITHDRAWN must be true or false."
+    exit 1
+    ;;
+esac
+if [ "$withdrawn" = true ] && [ "$version" = "$BACKFILL_VERSION" ]; then
+  echo "::error::VERSION is $version, the version of the withdrawn back-fill; that version is withdrawn."
+  exit 1
+fi
 
 notes="$(mktemp)"
 trap 'rm -f "$notes"' EXIT
@@ -117,7 +126,7 @@ published_versions() {
 # no latest Release answers HTTP 404, which counts as none; any other failure of
 # that lookup stops the script.
 ensure_latest() {
-  local round published highest current out
+  local round published highest current out mainstatus
   for round in 1 2 3 4; do
     published="$(published_versions)"
     # shellcheck disable=SC2086 # one version per line, split on purpose
@@ -146,6 +155,15 @@ ensure_latest() {
     if [ "$round" -eq 4 ]; then
       break
     fi
+    # Only a Release whose tag is in main can be the latest.
+    mainstatus="$(gh api "repos/$REPO/compare/v$highest...main" --jq .status)"
+    case "$mainstatus" in
+      identical | ahead) ;;
+      *)
+        echo "::error::v$highest is the newest published version but its tag is not in main; the latest is not changed."
+        exit 1
+        ;;
+    esac
     gh release edit "v$highest" --repo "$REPO" --latest
     echo "::notice::v$highest is the newest published version; marked as the latest (round $round)."
   done
@@ -236,18 +254,28 @@ release() {
 
   go run ./cmd/release-notes -version "$version" -changelog "$changelog" > "$notes"
 
-  # The tag is created on the commit here, and --verify-tag makes the Release use
-  # that tag instead of creating one, so there is no --target to be ignored.
+  # The tag is created on the commit here. The Release is created as a draft on
+  # that tag, so nothing is public until the tag is verified.
   if [ "$tag_exists" = false ]; then
     gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" > /dev/null
   fi
-  gh release create "$tag" --repo "$REPO" --verify-tag --title "$tag" \
-    --notes-file "$notes" --latest=false
-  # The id of the Release just created, to clean it up by id and not by tag name.
-  release_id="$(gh api "repos/$REPO/releases/tags/$tag" --jq .id)"
+  # The id comes from the answer of the create, so the cleanup never depends on
+  # reading the tag.
+  release_id="$(gh api -X POST "repos/$REPO/releases" -f tag_name="$tag" -f name="$tag" -F body=@"$notes" -F draft=true -f make_latest=false --jq .id)"
 
-  # Read the tag again: if it was moved while publishing, the Release describes
-  # another commit. Delete that Release by id and keep the tag.
+  # Read the tag: if it does not name the commit (or cannot be read), the draft is
+  # deleted by id, the tag is kept, and nothing was published.
+  bound=""
+  bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)" || bound=""
+  if [ "$bound" != "$commit" ]; then
+    gh api -X DELETE "repos/$REPO/releases/$release_id" > /dev/null
+    echo "::error::$tag does not point at $commit; the draft Release was deleted and the tag kept."
+    exit 1
+  fi
+  gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=false -f make_latest=false > /dev/null
+
+  # Read it again once published: a tag moved in between makes the Release
+  # describe another commit, so it is deleted by id and the tag kept.
   bound=""
   bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)" || bound=""
   if [ "$bound" != "$commit" ]; then
@@ -262,14 +290,14 @@ release() {
   ensure_latest "$version"
 }
 
-if [ "$backfill" = true ]; then
+if [ "$withdrawn" = false ]; then
   release backfill "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
 else
-  echo "::notice::The back-fill is withdrawn (BACKFILL_VERSION and BACKFILL_COMMIT are empty)."
+  echo "::notice::The back-fill is withdrawn (BACKFILL_WITHDRAWN=true)."
 fi
 # When VERSION is the back-filled version, that release is the back-fill: a
 # second pass would read its tag on another commit and fail every push.
-if [ "$backfill" = true ] && [ "$version" = "$BACKFILL_VERSION" ]; then
+if [ "$withdrawn" = false ] && [ "$version" = "$BACKFILL_VERSION" ]; then
   echo "::notice::VERSION is the back-filled version; nothing else to release."
 else
   release main "$version" "$PUSHED_COMMIT"
