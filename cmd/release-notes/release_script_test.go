@@ -44,6 +44,12 @@ const fakeChangelog = `# Changelog
 
 - Second.
 
+## [0.0.5] - 2025-12-01
+
+### Fixed
+
+- Earlier.
+
 ## [0.1.0] - 2026-01-01
 
 ### Added
@@ -60,6 +66,12 @@ if [ "$1" = api ]; then
   for f in $FAKE_FAIL; do
     case "$*" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
   done
+  # FAKE_FAIL_AFTER_PUBLISH: lookups that fail once a draft was published.
+  if grep -q '^api -X PATCH ' "$GH_LOG"; then
+    for f in $FAKE_FAIL_AFTER_PUBLISH; do
+      case "$*" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
+    done
+  fi
   # Deleting a Release by id, or publishing the draft (PATCH).
   case " $* " in *" DELETE "* | *" PATCH "*) exit 0 ;; esac
   # Creating the draft Release answers its id (--jq .id).
@@ -166,6 +178,8 @@ type scriptRun struct {
 	// movedAfterPublish moves the tag once the draft was published; offMain
 	// lists tags that are not in main; withdrawn is BACKFILL_WITHDRAWN.
 	movedAfterPublish, offMain, withdrawn string
+	// failAfterPublish makes the lookups matching it fail once a draft was published.
+	failAfterPublish string
 	// viewError makes the Release lookup fail with this message; latest is the
 	// tag GitHub has as the latest Release before the script changes anything.
 	viewError, latest string
@@ -240,6 +254,7 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"BACKFILL_WITHDRAWN="+r.withdrawn,
 		"FAKE_MOVED_AFTER_PUBLISH="+r.movedAfterPublish,
 		"FAKE_OFFMAIN="+r.offMain,
+		"FAKE_FAIL_AFTER_PUBLISH="+r.failAfterPublish,
 		"FAKE_RELEASES="+r.releases,
 		"FAKE_RELEASES_AFTER="+r.releasesAfter,
 		"FAKE_TAGS="+r.tags,
@@ -781,6 +796,25 @@ func TestReleaseScriptDeletesTheReleaseWhenTheTagMovedAfterPublishing(t *testing
 	}
 }
 
+// After publishing, a tag that cannot be read is a check that could not be made,
+// not a tag that moved: the Release is not deleted and the script fails.
+func TestReleaseScriptKeepsTheReleaseWhenItCannotVerifyAfterPublishing(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, failAfterPublish: "commits/v" + mainVersion, output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if len(publications(calls)) != 1 {
+		t.Fatalf("gh calls = %q, want the draft published", calls)
+	}
+	if d := withPrefix(calls, "api -X DELETE "); len(d) != 0 {
+		t.Fatalf("deleted a Release that could not be checked: %q", d)
+	}
+	if !strings.Contains(out, "Could not verify v"+mainVersion+" after publishing") {
+		t.Fatalf("output = %q, want the error about the check that could not be made", out)
+	}
+}
+
 // If the tag cannot be read it cannot be confirmed: the draft is deleted and
 // never published.
 func TestReleaseScriptDeletesTheDraftWhenTheTagCannotBeRead(t *testing.T) {
@@ -826,6 +860,28 @@ func TestReleaseScriptDoesNotMarkAVersionOutsideMainAsLatest(t *testing.T) {
 	}
 	if n := len(withPrefix(calls, "api repos/owner/repo/compare/v9.0.0...main")); n == 0 {
 		t.Fatalf("gh calls = %q, want v9.0.0 compared with main", calls)
+	}
+}
+
+// The tag of a withdrawn back-fill is not looked at: a draft of it does not stop
+// the run, and a published v0.1.0 never becomes the latest.
+func TestReleaseScriptIgnoresTheTagOfAWithdrawnBackfill(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{withdrawn: "true", drafts: "v0.1.0"})
+	if !ok {
+		t.Fatal("release.sh failed, a draft of the withdrawn back-fill must not stop it")
+	}
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
+
+	// v0.1.0 is the highest published version, and still not the latest.
+	ok, calls = runReleaseScript(t, scriptRun{
+		withdrawn: "true", releases: "v0.0.5 v0.1.0", latest: "v0.0.5", versionFile: versionFile(t, "0.0.5\n"),
+		tags: backfillTag + " v0.0.5=" + pushedCommit,
+	})
+	if !ok {
+		t.Fatal("release.sh failed")
+	}
+	if e := withPrefix(calls, "release edit "); len(e) != 0 {
+		t.Fatalf("release edit calls = %q, want none: the withdrawn v0.1.0 is not a candidate", e)
 	}
 }
 

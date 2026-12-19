@@ -13,7 +13,9 @@
 # The back-fill is withdrawn with BACKFILL_WITHDRAWN=true ("false" by default;
 # any other value is an error): the step is skipped, v0.1.0 is not looked at, and
 # if VERSION is the back-filled version that is an error, because that version
-# was withdrawn. BACKFILL_VERSION and BACKFILL_COMMIT are always set.
+# was withdrawn. BACKFILL_VERSION and BACKFILL_COMMIT are always set. The tag of
+# a withdrawn back-fill is not counted as a draft nor as a published version, so
+# it cannot stop a run and it can never become the latest.
 # Then the version in internal/version/VERSION on the pushed commit, with the same
 # steps. A version whose Release exists is left alone, and its tag must be in the
 # history of the pushed commit. A push that keeps the version does nothing.
@@ -36,12 +38,13 @@
 # newer one. The state is read again after each change, up to three times, and
 # the script fails if the latest still is not the newest version.
 #
-# Recovering an interrupted version of main: if a run of main is cut off after it
-# created the tag (a tag without a Release) or the draft (a draft that was not
-# published), the next push does not complete it: with the same VERSION it fails
-# on purpose, because the tag names a commit other than the pushed one, and a
-# draft is an error. Recover by retrying that same run or by publishing by hand.
-# (The interrupted back-fill is the exception: it always resumes on its commit.)
+# Recovering an interrupted run, in two cases:
+#   - the run was cut off with the tag created and no Release: retrying that same
+#     run completes it. For the back-fill the next push completes it as well; for
+#     the version of main it does not, because the tag names a commit other than
+#     the pushed one and the run fails on purpose.
+#   - a draft was left: it has to be published or deleted by hand first, because
+#     any draft with a vMAJOR.MINOR.PATCH tag stops the run.
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. A Release that exists as a draft
@@ -113,6 +116,13 @@ if [ "$withdrawn" = true ] && [ "$version" = "$BACKFILL_VERSION" ]; then
   echo "::error::VERSION is $version, the version of the withdrawn back-fill; that version is withdrawn."
   exit 1
 fi
+# The tag of a withdrawn back-fill is out of the drafts and the published
+# versions: it cannot stop a run and it cannot become the latest. The version is
+# checked above, so it is safe in a jq expression.
+skipped_tag="none"
+if [ "$withdrawn" = true ]; then
+  skipped_tag="v$BACKFILL_VERSION"
+fi
 
 notes="$(mktemp)"
 trap 'rm -f "$notes"' EXIT
@@ -121,7 +131,7 @@ trap 'rm -f "$notes"' EXIT
 # and only tags of the form vMAJOR.MINOR.PATCH, so a tag that is not a release of
 # this script (1.0.0 without the v, v2, latest) never decides the latest.
 published_versions() {
-  gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) | ltrimstr("v")'
+  gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(. != "'"$skipped_tag"'") | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) | ltrimstr("v")'
 }
 
 # ensure_latest VERSION: the newest published version, VERSION included, is the
@@ -282,10 +292,14 @@ release() {
   fi
   gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=false -f make_latest=false > /dev/null
 
-  # Read it again once published: a tag moved in between makes the Release
-  # describe another commit, so it is deleted by id and the tag kept.
-  bound=""
-  bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)" || bound=""
+  # Read it again once published. A tag moved in between makes the Release
+  # describe another commit, so it is deleted by id and the tag kept. If the tag
+  # cannot be read the check could not be made: the Release is not deleted, since
+  # nothing says it is wrong.
+  if ! bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"; then
+    echo "::error::Could not verify $tag after publishing; check that it points at $commit."
+    exit 1
+  fi
   if [ "$bound" != "$commit" ]; then
     gh api -X DELETE "repos/$REPO/releases/$release_id" > /dev/null
     echo "::error::$tag does not point at $commit after publishing; the Release was deleted and the tag kept."
@@ -305,7 +319,7 @@ refuse_draft() {
   # Any draft with a version tag, of this or another version, is an error: an
   # old draft must not stay forgotten.
   if [ "$1" = any ]; then
-    out="$(gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')"
+    out="$(gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft) | .tag_name | select(. != "'"$skipped_tag"'") | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')"
     if [ -n "$out" ]; then
       echo "::error::There is a draft Release (${out%%$'\n'*}). Publish or delete it, then rerun."
       exit 1
