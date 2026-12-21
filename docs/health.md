@@ -42,9 +42,14 @@ nginx manda todo `/api/` al backend sacándole el prefijo `/api`. El backend con
 una ruta no canónica como `//health`, `/v1/../health` o `/health/`, que no se redirige.
 Así una ruta mal escrita que llega al backend nunca parece un endpoint que funciona.
 
-Esa garantía vale para la ruta que recibe el backend. nginx normaliza la URL pública
-antes de mandarla (une barras repetidas y resuelve `.` y `..`), así que, por ejemplo,
-`/api//v1/health` llega como `/v1/health` y devuelve el health.
+Esa garantía vale para la ruta que recibe el backend, y esa ruta depende de la
+`location` de nginx por la que entra el pedido:
+
+- `/api/`: su `proxy_pass` lleva URI, así que nginx manda la ruta normalizada (une
+  barras repetidas y resuelve `.` y `..`) y sin el prefijo `/api`. Por ejemplo,
+  `/api//v1/health` llega como `/v1/health` y devuelve el health.
+- `/`: su `proxy_pass` no lleva URI, así que nginx manda la ruta tal como la escribió
+  el cliente. Por ejemplo, `/v1//health` llega igual y el backend contesta `404`.
 
 Mientras no haya frontend desplegado, `/` también llega al backend: por eso
 `/health` y `/v1/health` sin el prefijo `/api` hoy devuelven el health del backend.
