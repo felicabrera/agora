@@ -40,8 +40,9 @@ checks it.
   election link, the cédula and Didit ([#42](https://github.com/felicabrera/agora/pull/42)).
 - `SECURITY.md` links the private vulnerability report form ([#44](https://github.com/felicabrera/agora/pull/44)).
 - CodeQL runs from the `codeql.yml` workflow (advanced setup) instead of
-  GitHub's default setup
-  ([a6d1bc4](https://github.com/felicabrera/agora/commit/a6d1bc4)).
+  GitHub's default setup, on `development` and `main`
+  ([a6d1bc4](https://github.com/felicabrera/agora/commit/a6d1bc4),
+  [#53](https://github.com/felicabrera/agora/pull/53)).
 - Trivy, OpenSSF Scorecard and zizmor also upload their code scanning results
   from pull requests, with the same categories as on `development` and tied to
   the pull request's head commit
