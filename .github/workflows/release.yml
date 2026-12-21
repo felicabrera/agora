@@ -1,0 +1,66 @@
+name: Release
+
+# Tags each release and publishes its GitHub Release on push, so nobody has to
+# run anything by hand. The logic is in .github/scripts/release.sh and is tested
+# in cmd/release-notes.
+#
+# Push to main: first the back-fill, v0.1.0 on the commit of main that was in
+# production when versioning started: published once, completed on its tag if a
+# publication was interrupted and left the tag without a Release, and left alone
+# once its Release exists. BACKFILL_VERSION and BACKFILL_COMMIT are always set;
+# the back-fill is withdrawn with BACKFILL_WITHDRAWN: "true" below (any value but
+# "true" or "false" is an error), and then a VERSION equal to BACKFILL_VERSION is
+# an error, because that version is withdrawn. A Release that exists as a draft
+# stops the run. Then the version in
+# internal/version/VERSION on the pushed commit, with that version's section of
+# CHANGELOG.md as notes, unless its Release already exists (a promotion without a
+# bump does nothing). Each tag is created on its commit and its Release is
+# created as a draft, which is deleted by its id if the tag does not name the
+# commit, and only then published; if the tag moves after that, the Release is
+# deleted by its id and the run fails. The newest published version stays the latest.
+#
+# development has no releases: only main is released.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Two releases never race for the same tag, and a pending run waits its turn
+# instead of being replaced by a newer push (so no main release is dropped).
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      # Creating a tag and a release.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache in a workflow that publishes releases: a poisoned cache
+          # could change what it publishes.
+          cache: false
+
+      - name: Tag and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          PUSHED_COMMIT: ${{ github.sha }}
+          # main as promoted on 2026-12-14 (#40), released as 0.1.0.
+          BACKFILL_VERSION: 0.1.0
+          BACKFILL_COMMIT: f17636e7d7473b53a369ae7c51d21bbd1c29624f
+          BACKFILL_WITHDRAWN: "false"
+        run: bash .github/scripts/release.sh

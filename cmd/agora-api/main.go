@@ -81,7 +81,8 @@ func routes(logger *slog.Logger) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		// Public, not String: the response leaves the host, and the Go version
 		// would tell anyone which standard-library vulnerabilities apply.
-		if _, err := fmt.Fprintf(w, `{"status":"ok","version":%q}`+"\n", version.Read().Public()); err != nil {
+		build := version.Read()
+		if _, err := fmt.Fprintf(w, `{"status":"ok","version":%q,"commit":%q}`+"\n", build.Version, build.Public()); err != nil {
 			logger.Error("writing health response", "error", err)
 		}
 	})
