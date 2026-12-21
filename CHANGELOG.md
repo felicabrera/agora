@@ -13,6 +13,20 @@ checks it.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- A health contract shared by the backend and the future frontend, in
+  `docs/health.md`: `status`, `component`, `version` and `commit`. The backend
+  serves it at `/v1/health`, public at `/api/v1/health`; `/health` stays
+  ([#59](https://github.com/felicabrera/agora/pull/59)).
+
+### Changed
+
+- Paths and methods the API does not serve return a JSON `404` instead of
+  `hello world!` ([#59](https://github.com/felicabrera/agora/pull/59)).
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -117,6 +131,7 @@ First versioned release: what `main` runs in production on 2026-12-14.
 - Go 1.26.12 for GO-2026-7052
   ([#35](https://github.com/felicabrera/agora/pull/35)).
 
-[Unreleased]: https://github.com/felicabrera/agora/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/felicabrera/agora/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/felicabrera/agora/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/felicabrera/agora/compare/f17636e...v0.2.0
 [0.1.0]: https://github.com/felicabrera/agora/tree/f17636e7d7473b53a369ae7c51d21bbd1c29624f
