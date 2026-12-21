@@ -62,5 +62,8 @@ jobs:
           # main as promoted on 2026-12-14 (#40), released as 0.1.0.
           BACKFILL_VERSION: 0.1.0
           BACKFILL_COMMIT: f17636e7d7473b53a369ae7c51d21bbd1c29624f
-          BACKFILL_WITHDRAWN: "false"
+          # Withdrawn on 2026-12-21: GitHub refused this workflow's token the
+          # v0.1.0 tag on that older commit (HTTP 403 when creating the ref), so
+          # releases start at v0.2.0.
+          BACKFILL_WITHDRAWN: "true"
         run: bash .github/scripts/release.sh
