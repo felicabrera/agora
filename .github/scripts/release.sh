@@ -47,7 +47,8 @@
 #   - a draft was left: any draft with a vMAJOR.MINOR.PATCH tag stops the run.
 #     The safe way out is to delete it and rerun the original run, which checks
 #     the tag again; publish it by hand only after checking that its tag names
-#     the commit of that run.
+#     the commit of that Release: BACKFILL_COMMIT for the back-fill, the pushed
+#     commit for the version of main (the error of the run names it).
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. A Release that exists as a draft
