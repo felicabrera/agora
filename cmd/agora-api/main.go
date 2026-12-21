@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"syscall"
 
 	"github.com/felicabrera/agora/internal/config"
@@ -108,10 +109,21 @@ func routes(logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /health", health)
 	// Every other path and method is a 404, so a typo or a route that does not
 	// exist yet is never mistaken for a working endpoint.
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	notFound := func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, logger, http.StatusNotFound, map[string]string{"error": "not_found"})
+	}
+	mux.HandleFunc("/", notFound)
+	// ServeMux answers an unclean path (//health, /v1/../x, /a/./b) with a
+	// redirect to its clean form before any pattern is matched, so those paths
+	// would get a 301 instead of the 404 and, followed, could reach /health. The
+	// API has no such paths: reject them here.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path.Clean(r.URL.Path) {
+			notFound(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
 	})
-	return mux
 }
 
 // writeJSON writes v as the JSON response body with the given status.

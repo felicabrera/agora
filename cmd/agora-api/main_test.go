@@ -101,6 +101,12 @@ func TestUnknownPathsAreNotFound(t *testing.T) {
 		{http.MethodGet, "/health/extra"},
 		{http.MethodGet, "/api/v1/health"},
 		{http.MethodPost, "/v1/health"},
+		// Unclean paths, which ServeMux would otherwise redirect.
+		{http.MethodGet, "//health"},
+		{http.MethodGet, "/v1/../health"},
+		{http.MethodGet, "/v1/./health"},
+		{http.MethodGet, "/health/"},
+		{http.MethodPost, "//v1/health"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {

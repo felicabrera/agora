@@ -38,8 +38,9 @@ Reglas:
 | frontend | `/health` | `/health` |
 
 nginx manda todo `/api/` al backend sacándole el prefijo `/api`. El backend contesta
-`404` con `{"error":"not_found"}` a cualquier ruta o método que no atiende, así que
-una ruta mal escrita nunca parece un endpoint que funciona.
+`404` con `{"error":"not_found"}` a cualquier ruta o método que no atiende, también a
+una ruta no canónica como `//health`, `/v1/../health` o `/health/`, que no se redirige.
+Así una ruta mal escrita nunca parece un endpoint que funciona.
 
 Mientras no haya frontend desplegado, `/` también llega al backend: por eso
 `/health` y `/v1/health` sin el prefijo `/api` hoy devuelven el health del backend.
