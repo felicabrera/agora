@@ -11,6 +11,10 @@
 #
 name: "CodeQL Advanced"
 
+# Read-only by default, like the other workflows; the analyze job adds what it needs.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [development, main]
