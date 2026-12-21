@@ -26,6 +26,16 @@ checks it.
 
 - `/health` returns the release in `version` and the short commit in `commit`;
   the commit used to be in `version` ([#41](https://github.com/felicabrera/agora/pull/41)).
+- CodeQL moves from default setup to a `CodeQL` workflow with the same checks,
+  categories and security-extended queries
+  ([#50](https://github.com/felicabrera/agora/pull/50)).
+
+### Fixed
+
+- Dependabot pull requests could never merge: CodeQL default setup skipped them,
+  and Trivy, zizmor and Scorecard skipped their uploads, so the "Require code
+  scanning results" rule waited forever. All four now analyze and upload on
+  Dependabot pull requests ([#50](https://github.com/felicabrera/agora/pull/50)).
 
 ## [0.1.0] - 2026-12-14
 

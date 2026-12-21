@@ -15,9 +15,12 @@ name: Trivy
 # trivy-repo and trivy-image on pull requests, on push and on the weekly
 # schedule. Pull requests upload the same categories as development, so the
 # "Require code scanning results" rule can see Trivy and the findings show up on
-# the pull request. Pull requests opened by Dependabot or from forks get a
-# read-only GITHUB_TOKEN, so their report jobs skip the upload; the scan and the
-# failure stay. The scan runs the same with or without the upload.
+# the pull request. Pull requests opened by Dependabot upload too: the
+# permissions block gives their GITHUB_TOKEN security-events: write, and without
+# the upload the rule would block every Dependabot pull request. Pull requests
+# from forks keep a read-only GITHUB_TOKEN whatever the workflow asks for, so
+# their report jobs skip the upload; the scan and the failure stay. The scan runs
+# the same with or without the upload.
 #
 # On pull requests every job checks out the head commit of the pull request, not
 # the test merge commit (refs/pull/N/merge) that GitHub regenerates on every push
@@ -132,7 +135,7 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Upload results to code scanning
-        if: always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-repo.sarif
@@ -169,7 +172,7 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Upload results to code scanning
-        if: always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-image.sarif
