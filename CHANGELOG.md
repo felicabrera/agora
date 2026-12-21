@@ -13,8 +13,18 @@ checks it.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
+- Ballot types in `crypto/ballot` with their canonical serialization and test
+  vectors ([#29](https://github.com/felicabrera/agora/pull/29)).
+- A Chaum-Pedersen proof for each partial decryption in `crypto/threshold`,
+  verified before the shares are combined ([#32](https://github.com/felicabrera/agora/pull/32)).
+- Canonical election manifest v2 in `internal/election`, with channels, polling
+  stations, sessions and routes, freezing and `election_id` ([#33](https://github.com/felicabrera/agora/pull/33)).
+- Architecture documentation: the Lite, Pro and Urna scopes and nine
+  architecture decisions in `docs/architecture.md` ([#28](https://github.com/felicabrera/agora/pull/28)).
 - Semantic versioning: the release version in `internal/version/VERSION`,
   embedded at build time, and this changelog ([#41](https://github.com/felicabrera/agora/pull/41)).
 - `Release` workflow: when a version reaches `main`, it tags the commit and publishes
@@ -26,6 +36,16 @@ checks it.
 
 - `/health` returns the release in `version` and the short commit in `commit`;
   the commit used to be in `version` ([#41](https://github.com/felicabrera/agora/pull/41)).
+- Architecture decision 8 describes voter authentication with the public
+  election link, the cédula and Didit ([#42](https://github.com/felicabrera/agora/pull/42)).
+- `SECURITY.md` links the private vulnerability report form ([#44](https://github.com/felicabrera/agora/pull/44)).
+- Trivy, OpenSSF Scorecard and zizmor also upload their code scanning results
+  from pull requests, with the same categories as on `development` and tied to
+  the pull request's head commit
+  ([#45](https://github.com/felicabrera/agora/pull/45),
+  [#46](https://github.com/felicabrera/agora/pull/46),
+  [#47](https://github.com/felicabrera/agora/pull/47),
+  [#48](https://github.com/felicabrera/agora/pull/48)).
 
 ## [0.1.0] - 2026-12-14
 
@@ -90,5 +110,6 @@ First versioned release: what `main` runs in production on 2026-12-14.
 - Go 1.26.12 for GO-2026-7052
   ([#35](https://github.com/felicabrera/agora/pull/35)).
 
-[Unreleased]: https://github.com/felicabrera/agora/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/felicabrera/agora/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/felicabrera/agora/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/felicabrera/agora/releases/tag/v0.1.0
