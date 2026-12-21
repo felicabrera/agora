@@ -14,7 +14,7 @@ authors:
     affiliation: Universidad Católica del Uruguay
 repository-code: "https://github.com/felicabrera/agora"
 license-url: "https://github.com/felicabrera/agora/blob/main/LICENSE"
-version: "0.2.0"
+version: "0.3.0"
 keywords:
   - electronic voting
   - verifiable voting
