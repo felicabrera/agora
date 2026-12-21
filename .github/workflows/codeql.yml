@@ -12,9 +12,12 @@ name: CodeQL
 # security-events: write scope it needs. Pull requests from forks are not
 # analyzed: their token stays read-only whatever the workflow asks for.
 #
-# Default setup must be turned off in Settings > Advanced Security when this
-# workflow lands. While default setup is on, code scanning rejects the uploads
-# from this workflow.
+# Default setup is off in Settings > Advanced Security. It must stay off: while
+# it is on, code scanning rejects the uploads from this workflow. This file also
+# replaces the starter workflow GitHub generated when the repository switched to
+# advanced setup: here the actions are pinned by SHA, the checkout keeps no
+# credentials, main is covered and the queries stay at security-extended, the
+# level default setup ran.
 #
 # The job names keep the default setup ones, "Analyze (go)" and
 # "Analyze (actions)", so they can be required as status checks. The categories
