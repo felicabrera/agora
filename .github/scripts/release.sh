@@ -182,6 +182,7 @@ ensure_latest() {
         return 0
         ;;
     esac
+    echo "Marking v$highest as the latest Release."
     gh release edit "v$highest" --repo "$REPO" --latest
     echo "::notice::v$highest is the newest published version; marked as the latest (round $round)."
   done
@@ -195,6 +196,7 @@ release() {
   local tag="v$version" tagged status tag_refs tag_exists bound out first_line release_exists release_id
 
   # A failed lookup is not a missing Release: only "release not found" is.
+  echo "Looking up the Release of $tag ($kind, commit $commit)."
   release_exists=false
   if out="$(gh release view "$tag" --repo "$REPO" --json isDraft --jq .isDraft 2>&1)"; then
     # A draft is not published: it is not treated as the Release, and Latest is
@@ -270,15 +272,18 @@ release() {
     esac
   fi
 
+  echo "Writing the notes of $tag from $changelog."
   go run ./cmd/release-notes -version "$version" -changelog "$changelog" > "$notes"
 
   # The tag is created on the commit here. The Release is created as a draft on
   # that tag, so nothing is public until the tag is verified.
   if [ "$tag_exists" = false ]; then
+    echo "Creating the tag $tag on $commit."
     gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" > /dev/null
   fi
   # The id comes from the answer of the create, so the cleanup never depends on
   # reading the tag.
+  echo "Creating the draft Release of $tag."
   release_id="$(gh api -X POST "repos/$REPO/releases" -f tag_name="$tag" -f name="$tag" -F body=@"$notes" -F draft=true -f make_latest=false --jq .id)"
 
   # Read the tag: if it does not name the commit (or cannot be read), the draft is
@@ -290,6 +295,7 @@ release() {
     echo "::error::$tag does not point at $commit; the draft Release was deleted and the tag kept."
     exit 1
   fi
+  echo "Publishing the Release of $tag."
   gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=false -f make_latest=false > /dev/null
 
   # Read it again once published. A tag moved in between makes the Release
@@ -341,6 +347,7 @@ refuse_draft() {
     esac
   fi
 }
+echo "Checking that no Release is a draft."
 refuse_draft any
 if [ "$withdrawn" = false ]; then
   refuse_draft "$BACKFILL_VERSION"
