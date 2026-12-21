@@ -42,7 +42,8 @@ checks it.
 - CodeQL runs from the `codeql.yml` workflow (advanced setup) instead of
   GitHub's default setup, on `development` and `main`
   ([a6d1bc4](https://github.com/felicabrera/agora/commit/a6d1bc4),
-  [#53](https://github.com/felicabrera/agora/pull/53)).
+  [#53](https://github.com/felicabrera/agora/pull/53),
+  [#55](https://github.com/felicabrera/agora/pull/55)).
 - Trivy, OpenSSF Scorecard and zizmor also upload their code scanning results
   from pull requests, with the same categories as on `development` and tied to
   the pull request's head commit
