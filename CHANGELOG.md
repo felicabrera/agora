@@ -40,9 +40,11 @@ checks it.
 - Semantic versioning: the release version in `internal/version/VERSION`,
   embedded at build time, and this changelog ([#41](https://github.com/felicabrera/agora/pull/41)).
 - `Release` workflow: when a version reaches `main`, it tags the commit and publishes
-  a GitHub Release with that version's section of this changelog; the first push to
-  `main` also back-fills v0.1.0
-  ([#41](https://github.com/felicabrera/agora/pull/41)).
+  a GitHub Release with that version's section of this changelog
+  ([#41](https://github.com/felicabrera/agora/pull/41)). The v0.1.0 back-fill is
+  withdrawn, because GitHub refused the workflow token that tag on the older commit;
+  releases start at v0.2.0, and the script logs each step
+  ([#57](https://github.com/felicabrera/agora/pull/57)).
 
 ### Changed
 
@@ -128,5 +130,5 @@ First versioned release: what `main` runs in production on 2026-12-14.
   ([#35](https://github.com/felicabrera/agora/pull/35)).
 
 [Unreleased]: https://github.com/felicabrera/agora/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/felicabrera/agora/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/felicabrera/agora/releases/tag/v0.1.0
+[0.2.0]: https://github.com/felicabrera/agora/compare/f17636e...v0.2.0
+[0.1.0]: https://github.com/felicabrera/agora/tree/f17636e7d7473b53a369ae7c51d21bbd1c29624f
