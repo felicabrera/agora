@@ -44,8 +44,10 @@
 #     run completes it. For the back-fill the next push completes it as well; for
 #     the version of main it does not, because the tag names a commit other than
 #     the pushed one and the run fails on purpose.
-#   - a draft was left: it has to be published or deleted by hand first, because
-#     any draft with a vMAJOR.MINOR.PATCH tag stops the run.
+#   - a draft was left: any draft with a vMAJOR.MINOR.PATCH tag stops the run.
+#     The safe way out is to delete it and rerun the original run, which checks
+#     the tag again; publish it by hand only after checking that its tag names
+#     the commit of that run.
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. A Release that exists as a draft
