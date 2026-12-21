@@ -13,6 +13,18 @@ checks it.
 
 ## [Unreleased]
 
+### Added
+
+- A health contract shared by the backend and the future frontend, in
+  `docs/health.md`: `status`, `component`, `version` and `commit`. The backend
+  serves it at `/v1/health`, public at `/api/v1/health`; `/health` stays
+  ([#59](https://github.com/felicabrera/agora/pull/59)).
+
+### Changed
+
+- Paths and methods the API does not serve return a JSON `404` instead of
+  `hello world!` ([#59](https://github.com/felicabrera/agora/pull/59)).
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
