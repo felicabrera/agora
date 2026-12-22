@@ -49,6 +49,63 @@ func TestCeremonyDealerThenVerify(t *testing.T) {
 	if string(before) != string(after) {
 		t.Error("a refused rerun changed a share file")
 	}
+	assertNoStaging(t, filepath.Dir(dir))
+}
+
+// TestCeremonyDealerRefusesExistingDirectory: --out must not exist, even empty,
+// and a refused run writes nothing anywhere.
+func TestCeremonyDealerRefusesExistingDirectory(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "c")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCeremonyDealer([]string{"--out", dir}); err == nil {
+		t.Fatal("dealer wrote into an existing directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("a refused run left %d files in --out", len(entries))
+	}
+	assertNoStaging(t, parent)
+}
+
+// TestPublishSetLeavesNothingOnFailure: when the final rename cannot happen,
+// the staging directory and its shares are removed.
+func TestPublishSetLeavesNothingOnFailure(t *testing.T) {
+	parent := t.TempDir()
+	out := filepath.Join(parent, "c")
+	if err := os.Mkdir(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty out makes the rename fail after every file was written.
+	if err := os.WriteFile(filepath.Join(out, "other"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"authority-1.json": []byte("secret\n"), "public.json": []byte("{}\n")}
+	if err := publishSet(out, files); err == nil {
+		t.Fatal("publishSet replaced a non-empty directory")
+	}
+	assertNoStaging(t, parent)
+	if _, err := os.Stat(filepath.Join(out, "authority-1.json")); err == nil {
+		t.Error("a failed publish left a share in --out")
+	}
+}
+
+func assertNoStaging(t *testing.T, parent string) {
+	t.Helper()
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".ceremony-staging-") {
+			t.Errorf("staging directory %s left behind", e.Name())
+		}
+	}
 }
 
 func TestCeremonyDealerRejectsBadFlags(t *testing.T) {

@@ -49,7 +49,7 @@ func runCeremonyDealer(args []string) error {
 	fl := flag.NewFlagSet("ceremony dealer", flag.ExitOnError)
 	n := fl.Int("n", 5, "number of authorities")
 	t := fl.Int("t", 3, "authorities needed to decrypt")
-	out := fl.String("out", "", "directory to write the files to (created if missing; existing files are never overwritten)")
+	out := fl.String("out", "", "directory to create for the files; it must not exist yet")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -58,6 +58,11 @@ func runCeremonyDealer(args []string) error {
 	}
 	if *out == "" {
 		return errors.New("ceremony dealer: --out is required")
+	}
+	// Refuse before dealing if --out already exists, so a rerun cannot mix old
+	// and new shares or replace shares that were already handed out.
+	if err := refuseExisting(*out); err != nil {
+		return err
 	}
 
 	g := group.NewRistretto255()
@@ -81,22 +86,8 @@ func runCeremonyDealer(args []string) error {
 		}
 		files[authorityFileName(s.Index)] = data
 	}
-	if err := os.MkdirAll(*out, 0o700); err != nil {
+	if err := publishSet(*out, files); err != nil {
 		return fmt.Errorf("ceremony dealer: %w", err)
-	}
-	// Refuse before writing anything if the directory already holds any of the
-	// files, so a rerun cannot leave a mix of old and new shares.
-	for name := range files {
-		if _, err := os.Lstat(filepath.Join(*out, name)); err == nil {
-			return fmt.Errorf("ceremony dealer: %s already exists in %s; refusing to overwrite shares", name, *out)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("ceremony dealer: %w", err)
-		}
-	}
-	for name, data := range files {
-		if err := writeNew(filepath.Join(*out, name), data); err != nil {
-			return fmt.Errorf("ceremony dealer: %w", err)
-		}
 	}
 
 	fmt.Printf("group:      %s\n", g.Name())
@@ -107,6 +98,48 @@ func runCeremonyDealer(args []string) error {
 	fmt.Println("Each authority-<i>.json holds a SECRET share. Give each one to its holder")
 	fmt.Println("alone, then delete it from this machine: any t of them are the decryption key.")
 	fmt.Printf("Each holder checks theirs with: agorakit ceremony verify --share authority-<i>.json --public %s\n", publicFileName)
+	return nil
+}
+
+func refuseExisting(out string) error {
+	if _, err := os.Lstat(out); err == nil {
+		return fmt.Errorf("ceremony dealer: %s already exists; refusing to overwrite or mix shares", out)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("ceremony dealer: %w", err)
+	}
+	return nil
+}
+
+// publishSet makes the ceremony appear as a whole or not at all. It writes every
+// file into a fresh staging directory next to out, which only this run owns,
+// and renames that directory to out as the last step. If anything fails before
+// the rename, the staging directory and everything in it are removed, so a
+// failed run leaves no share behind. The rename fails if out has appeared and
+// is not empty in the meantime, so two concurrent runs cannot mix their files.
+func publishSet(out string, files map[string][]byte) (err error) {
+	parent := filepath.Dir(filepath.Clean(out))
+	if err = os.MkdirAll(parent, 0o700); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(parent, ".ceremony-staging-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			if rerr := os.RemoveAll(staging); rerr != nil {
+				err = errors.Join(err, fmt.Errorf("removing %s: %w", staging, rerr))
+			}
+		}
+	}()
+	for name, data := range files {
+		if err = writeNew(filepath.Join(staging, name), data); err != nil {
+			return err
+		}
+	}
+	if err = os.Rename(staging, out); err != nil {
+		return fmt.Errorf("publishing the ceremony to %s: %w", out, err)
+	}
 	return nil
 }
 
@@ -122,8 +155,11 @@ func writeNew(path string, data []byte) (err error) {
 			err = cerr
 		}
 	}()
-	_, err = f.Write(data)
-	return err
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	// Flush to disk before the set is published by the rename.
+	return f.Sync()
 }
 
 // runCeremonyVerify checks an authority's share against its commitments and,

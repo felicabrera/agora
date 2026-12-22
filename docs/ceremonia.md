@@ -6,6 +6,14 @@ elección, una clave de verificación `Y_i` por autoridad y un share secreto por
 resultado común; el dealer de Lite es la primera implementación y el DKG de Pedersen de Pro
 será la segunda, con la misma salida.
 
+## Custodia de los shares
+
+`Result.Public` es igual para toda implementación y todo participante. `Result.Shares` tiene
+solo los shares de los que esa corrida es custodia, cada uno con su índice. El dealer de Lite
+custodia los n hasta repartirlos, así que devuelve todos. Un participante del DKG de Pro
+custodia solo el suyo y devuelve uno, así que ninguna corrida tiene por sí sola un quórum: el
+descifrado junta un share de t resultados distintos.
+
 ## Reparto verificado
 
 `crypto/threshold` publica, junto con los shares, los compromisos de Feldman
@@ -33,7 +41,10 @@ $ agorakit ceremony verify --share ceremonia/authority-2.json --public ceremonia
   `t` de ellos son la clave de descifrado.
 - `public.json`: clave pública, compromisos y `Y_i`. No es secreto.
 
-El comando no pisa archivos existentes y no imprime shares. `verify` comprueba el share
+`--out` no tiene que existir. El dealer escribe todo en un directorio temporal al lado y lo
+renombra a `--out` como último paso: una corrida que falla no deja shares sueltos ni una
+ceremonia a medias, y dos corridas a la vez no mezclan archivos. El comando no imprime
+shares. `verify` comprueba el share
 contra los compromisos del mismo archivo; con `--public` comprueba además que sean los
 publicados, que es lo que detecta a un dealer que le dio a una autoridad un polinomio
 distinto al de las demás.

@@ -85,7 +85,9 @@ func TestDealerResultDecryptsWithAnyQuorum(t *testing.T) {
 // ceremony needs nothing but the commitments to produce the same Result shape:
 // a Pedersen DKG with three dealers, where each authority's share is the sum of
 // the sub-shares it received and the commitments are the sums of the dealers'.
-// The Public built by NewPublic and the shares then decrypt exactly like the
+// Each participant ends with its own Result holding only its own share, as the
+// Result contract requires, and all of them publish the same Public. Shares
+// taken one from each of t participants' Results then decrypt exactly like the
 // dealer's, which is architecture decision 4.
 func TestDKGOutputIsInterchangeable(t *testing.T) {
 	g := group.NewRistretto255()
@@ -112,21 +114,38 @@ func TestDKGOutputIsInterchangeable(t *testing.T) {
 			}
 		}
 	}
-	pub, err := NewPublic(g, n, sum)
-	if err != nil {
-		t.Fatal(err)
+	// One Result per participant, each custodian of its own share only. Every
+	// participant derives Public from the summed commitments on its own.
+	results := make([]Result, n)
+	for i, s := range shares {
+		pub, err := NewPublic(g, n, sum)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results[i] = Result{Public: pub, Shares: []threshold.Share{s}}
 	}
-	res := Result{Public: pub, Shares: shares}
-	for _, s := range shares {
-		if !threshold.VerifyShare(g, s, pub.Commitments) {
-			t.Fatalf("combined share %d does not verify", s.Index)
+	for i, r := range results {
+		if len(r.Shares) != 1 || r.Shares[0].Index != shares[i].Index {
+			t.Fatalf("participant %d holds %d shares, want only its own", i+1, len(r.Shares))
+		}
+		if !threshold.VerifyShare(g, r.Shares[0], r.Public.Commitments) {
+			t.Fatalf("combined share %d does not verify", i+1)
+		}
+		for k := range r.Public.VerificationKeys {
+			if !r.Public.VerificationKeys[k].Equal(results[0].Public.VerificationKeys[k]) {
+				t.Fatalf("participants %d and 1 disagree on Y_%d", i+1, k+1)
+			}
 		}
 	}
-	ct, _, err := elgamal.EncryptRandom(&elgamal.PublicKey{G: g, Y: pub.PublicKey}, 9, rand.Reader)
+	ct, _, err := elgamal.EncryptRandom(&elgamal.PublicKey{G: g, Y: results[0].Public.PublicKey}, 9, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !decryptWith(t, g, res, ct, shares[1:4]).Equal(elgamal.PointFromCount(g, 9)) {
+	var quorum []threshold.Share
+	for _, r := range results[1:4] {
+		quorum = append(quorum, r.Shares...)
+	}
+	if !decryptWith(t, g, results[0], ct, quorum).Equal(elgamal.PointFromCount(g, 9)) {
 		t.Fatal("DKG-shaped result did not decrypt")
 	}
 }
@@ -263,6 +282,8 @@ func TestParseRejectsMalformedFiles(t *testing.T) {
 		"wrong public key":        strings.Replace(pub, `"public_key": "`+keyHex, `"public_key": "`+otherKey, 1),
 		"not hex":                 strings.Replace(pub, keyHex, strings.Repeat("zz", 32), 1),
 		"trailing data":           pub + "{}",
+		"trailing bracket":        pub + "]",
+		"trailing brace":          pub + "}",
 		"missing key in the list": strings.Replace(pub, `"verification_keys": [`, `"verification_keys": [`+"\n    \""+otherKey+"\",", 1),
 	}
 	for name, in := range badPublic {
@@ -276,10 +297,39 @@ func TestParseRejectsMalformedFiles(t *testing.T) {
 		"unknown field":       strings.Replace(auth, `"n": 5`, `"n": 5, "x": 1`, 1),
 		"non-canonical share": strings.Replace(auth, hex.EncodeToString(res.Shares[0].Value.Bytes()), strings.Repeat("ff", 32), 1),
 		"other format":        strings.Replace(auth, "authority/v1", "authority/v0", 1),
+		"trailing brace":      auth + "}",
 	}
 	for name, in := range badAuthority {
 		if _, _, err := ParseAuthority([]byte(in)); err == nil {
 			t.Errorf("ParseAuthority accepted: %s", name)
 		}
+	}
+}
+
+// TestMarshalRejectsIncompleteInput: a Public or Share with a missing value is
+// reported as an error instead of panicking inside Bytes.
+func TestMarshalRejectsIncompleteInput(t *testing.T) {
+	g, res := runDealer(t, 5, 3)
+	noKey := res.Public
+	noKey.PublicKey = nil
+	holeInCommitments := res.Public
+	holeInCommitments.Commitments = append(threshold.Commitments{}, res.Public.Commitments...)
+	holeInCommitments.Commitments[1] = nil
+	holeInKeys := res.Public
+	holeInKeys.VerificationKeys = append([]group.Element{}, res.Public.VerificationKeys...)
+	holeInKeys.VerificationKeys[4] = nil
+	for name, p := range map[string]Public{"public key": noKey, "commitment": holeInCommitments, "verification key": holeInKeys} {
+		if _, err := MarshalPublic(g, p); err == nil {
+			t.Errorf("MarshalPublic accepted a missing %s", name)
+		}
+	}
+	if _, err := MarshalPublic(nil, res.Public); err == nil {
+		t.Error("MarshalPublic accepted a missing group")
+	}
+	if _, err := MarshalAuthority(g, res.Public, threshold.Share{Index: 1}); err == nil {
+		t.Error("MarshalAuthority accepted a share without a value")
+	}
+	if _, err := MarshalAuthority(g, holeInCommitments, res.Shares[0]); err == nil {
+		t.Error("MarshalAuthority accepted a missing commitment")
 	}
 }

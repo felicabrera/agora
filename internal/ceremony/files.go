@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 
 	"github.com/felicabrera/agora/crypto/group"
 	"github.com/felicabrera/agora/crypto/threshold"
@@ -76,22 +78,48 @@ func (a Authority) SameCommitments(p Public) bool {
 	return true
 }
 
-// MarshalPublic encodes the published outcome.
+// MarshalPublic encodes the published outcome. An incomplete Public (a missing
+// group, key or element) is an error, not a panic.
 func MarshalPublic(g group.Group, p Public) ([]byte, error) {
-	f := publicFile{
-		Format:      formatPublic,
-		Group:       g.Name(),
-		N:           p.N,
-		T:           p.T,
-		PublicKey:   hex.EncodeToString(p.PublicKey.Bytes()),
-		Commitments: encodeElements(p.Commitments),
+	if g == nil {
+		return nil, errors.New("ceremony: missing group")
 	}
-	f.VerificationKeys = encodeElements(p.VerificationKeys)
-	return marshal(f)
+	pk, err := encodeElements("public key", []group.Element{p.PublicKey})
+	if err != nil {
+		return nil, err
+	}
+	commitments, err := encodeElements("commitment", p.Commitments)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := encodeElements("verification key", p.VerificationKeys)
+	if err != nil {
+		return nil, err
+	}
+	return marshal(publicFile{
+		Format:           formatPublic,
+		Group:            g.Name(),
+		N:                p.N,
+		T:                p.T,
+		PublicKey:        pk[0],
+		Commitments:      commitments,
+		VerificationKeys: keys,
+	})
 }
 
-// MarshalAuthority encodes one authority's file. The result is secret.
+// MarshalAuthority encodes one authority's file. The result is secret. A share
+// or commitment that is missing is an error, not a panic.
 func MarshalAuthority(g group.Group, p Public, s threshold.Share) ([]byte, error) {
+	if g == nil {
+		return nil, errors.New("ceremony: missing group")
+	}
+	if s.Value == nil {
+		return nil, fmt.Errorf("ceremony: share %d has no value", s.Index)
+	}
+	commitments, err := encodeElements("commitment", p.Commitments)
+	if err != nil {
+		return nil, err
+	}
 	return marshal(authorityFile{
 		Format:      formatAuthority,
 		Group:       g.Name(),
@@ -99,7 +127,7 @@ func MarshalAuthority(g group.Group, p Public, s threshold.Share) ([]byte, error
 		T:           p.T,
 		Index:       s.Index,
 		Share:       hex.EncodeToString(s.Value.Bytes()),
-		Commitments: encodeElements(p.Commitments),
+		Commitments: commitments,
 	})
 }
 
@@ -195,12 +223,15 @@ func groupByName(name string) (group.Group, error) {
 	return nil, fmt.Errorf("ceremony: unsupported group %q", name)
 }
 
-func encodeElements(es []group.Element) []string {
+func encodeElements(what string, es []group.Element) ([]string, error) {
 	out := make([]string, len(es))
 	for k, e := range es {
+		if e == nil {
+			return nil, fmt.Errorf("ceremony: %s %d is missing", what, k)
+		}
 		out[k] = hex.EncodeToString(e.Bytes())
 	}
-	return out
+	return out, nil
 }
 
 func decodeElements(g group.Group, what string, in []string, want int) ([]group.Element, error) {
@@ -237,7 +268,11 @@ func unmarshal(data []byte, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("ceremony: reading file: %w", err)
 	}
-	if dec.More() {
+	// A second Decode must hit EOF. dec.More() alone lets a stray "]" or "}"
+	// after the object through; this rejects any extra value or suffix and
+	// still allows trailing whitespace.
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return fmt.Errorf("ceremony: reading file: trailing data after the JSON value")
 	}
 	return nil

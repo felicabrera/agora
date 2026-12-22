@@ -51,10 +51,18 @@ type Public struct {
 }
 
 // Result is what a ceremony produces, whoever ran it.
+//
+// Public is the same for every implementation and every participant. Shares is
+// not: it holds only the secret shares this run is custodian of, each with its
+// own Index, and callers must not assume it has N entries or any order. The
+// Lite dealer is custodian of all N shares until it hands them out, so its
+// Result has all of them. A participant of the Pro DKG is custodian of its own
+// share only, so its Result has exactly one, and no single Run ever returns a
+// quorum. That keeps the dealerless custody of decision 4 inside the contract:
+// decryption gathers one share from each of t different Results.
 type Result struct {
 	Public Public
-	// Shares holds the secret shares, Shares[i-1] for authority i. They are
-	// secret and each goes to exactly one holder.
+	// Shares are secret; each goes to, or stays with, exactly one holder.
 	Shares []threshold.Share
 }
 
