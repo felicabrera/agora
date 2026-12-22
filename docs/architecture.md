@@ -166,8 +166,8 @@ voto habilitado antes del fin puede terminar; si a los 5 minutos del fin no term
 habilitación se cancela y la cancelación queda en el diario. Si la entrada del voto todavía
 no está en los dos discos, la banca no se consume. Si ya está y no tiene confirmación, haya
 salido o no el papel de control, la mesa indica en la pantalla si hay un papel en la
-ventana y la urna escribe esa respuesta con una anulación por plazo en los dos discos, que
-libera la banca; después imprime la banda «ANULADO», debajo del papel si estaba o sola, la
+ventana y la urna escribe esa respuesta con una anulación por plazo que nombra el intento
+de impresión abierto, en los dos discos, que libera la banca; después imprime la banda «ANULADO», debajo del papel si estaba o sola, la
 deja caer al cajón, y la mesa lo anota en el acta. Un solo
 hilo consume la banca y registra el voto en una misma entrada del diario, que se sincroniza
 en los dos discos antes de imprimir el papel de control.
@@ -216,13 +216,16 @@ la urna no sabe si la banda «ANULADO» llegó a salir: la imprime de nuevo sobr
 en la ventana y lo deja caer, y la mesa confirma que la anulación está en el acta antes de
 que se habilite a otro. Si la última entrada de voto cuenta y no tiene confirmación, la
 urna no sabe si el papel de control llegó a salir. Si ya pasaron 5 minutos del fin de la
-sesión, según el reloj corregido, sigue la regla del plazo: registra la respuesta de la
-mesa sobre la ventana con una anulación por plazo, imprime la banda y no reimprime. Si no,
+sesión, según el reloj corregido, sigue la regla del plazo: escribe una anulación por plazo
+que nombra el intento abierto, con la respuesta de la mesa sobre la ventana para ese
+intento, imprime la banda y no reimprime. Si no,
 reimprime como sigue. Cada impresión del papel de control
 tiene un número de intento, que la urna escribe en los dos discos antes de imprimir; el
 primero va en la entrada del voto. Antes de imprimir la banda, la mesa indica en la
 pantalla si hay un papel en la ventana, y la urna escribe esa respuesta en los dos discos
-con el número del intento que anula. Recién entonces imprime la banda «ANULADO», que queda
+con el número del intento que anula. Cada intento tiene una sola respuesta: si ya está
+registrada, la urna la reusa en cualquier rama, también en la del plazo, y no la vuelve a
+pedir. Recién entonces imprime la banda «ANULADO», que queda
 debajo del papel si estaba o sale sola, y la deja caer. Después escribe el intento
 siguiente e imprime el papel de control de nuevo, igual al original y sin marca de
 reimpresión, y el votante lo confirma o lo rechaza como siempre antes de que se habilite a
@@ -424,11 +427,14 @@ elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventan
 impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
 correlativo, banca, sesión, parada, QR ni logo. Los dos casos caen sueltos al mismo cajón sellado:
 el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. Los papeles
-con banda y con opción se concilian con las anulaciones por rechazo del diario más las
-anulaciones por plazo y los intentos de impresión que se registraron con un papel en la
-ventana; las
+con banda y con opción se concilian con los intentos de impresión anulados con un papel en
+la ventana, contando cada intento una sola vez: los rechazos, que siempre tienen papel, más
+los intentos que la recuperación o el plazo registraron con papel; las
 anulaciones de recuperación de un voto que quedó en un solo disco no tienen papel y quedan
-fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. La
+fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. En el
+recuento, los papeles con banda se cuentan sin leer la opción, y el acta anota rechazos,
+anulaciones por plazo y recuperaciones sin identificar al votante, para que un papel
+anulado no se pueda ligar con quien votó. La
 urna solo reimprime el papel de control después de imprimir «ANULADO» sobre el anterior, y
 la reimpresión no lleva marca, para que nunca haya dos papeles válidos del mismo voto ni
 una marca que el papel del cajón comparta con el comprobante. Después de la confirmación, una segunda impresora del mismo modelo entrega el
