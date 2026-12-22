@@ -388,8 +388,8 @@ air-gapped. Queda abierto si los votos de una urna que no pudo exportar se recup
 después: depende de si su disco tiene una clave de recuperación además del TPM, y lo
 decide el equipo con Stefano.
 
-**Papeles de la urna (22/12/2026).** La urna imprime dos papeles que no comparten ningún
-dato (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción
+**Papeles de la urna (22/12/2026).** La urna imprime dos papeles que solo comparten el
+nombre de la elección (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción
 elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventana de la
 impresora y lo confirma o lo rechaza. Los dos casos caen sueltos al mismo cajón sellado:
 el rechazado lleva «ANULADO» y en el recuento se separa y no se cuenta, y la cantidad de
