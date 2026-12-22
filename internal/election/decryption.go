@@ -167,13 +167,17 @@ func NewDecryption(f *Frozen, aggregate []elgamal.Ciphertext) (*Decryption, erro
 	}
 	agg := slices.Clone(aggregate)
 	id := f.ElectionID()
+	hash, err := aggregateHash(id, agg)
+	if err != nil {
+		return nil, err
+	}
 	return &Decryption{
 		g:           g,
 		electionID:  id,
 		t:           len(m.Commitments),
 		keys:        keys,
 		aggregate:   agg,
-		hash:        aggregateHash(id, agg),
+		hash:        hash,
 		submissions: make(map[uint64]*submission),
 	}, nil
 }
@@ -181,18 +185,22 @@ func NewDecryption(f *Frozen, aggregate []elgamal.Ciphertext) (*Decryption, erro
 // aggregateHash is SHA-256("AGORA/v1/aggregate" || election_id || u16be(C) ||
 // A_1 || B_1 || ... || A_C || B_C), with every element in its canonical 32-byte
 // encoding.
-func aggregateHash(electionID [32]byte, aggregate []elgamal.Ciphertext) [32]byte {
+func aggregateHash(electionID [32]byte, aggregate []elgamal.Ciphertext) ([32]byte, error) {
+	var out [32]byte
+	c := len(aggregate)
+	if c < 1 || c > maxOptions {
+		return out, fmt.Errorf("election: need 1 <= C <= %d ciphertexts in the aggregate, got %d", maxOptions, c)
+	}
 	h := sha256.New()
 	h.Write([]byte(domainAggregate))
 	h.Write(electionID[:])
-	h.Write(binary.BigEndian.AppendUint16(nil, uint16(len(aggregate)))) //nolint:gosec // len(aggregate) is the option count, at most maxOptions.
-	for _, c := range aggregate {
-		h.Write(c.A.Bytes())
-		h.Write(c.B.Bytes())
+	h.Write(binary.BigEndian.AppendUint16(nil, uint16(c))) //nolint:gosec // c is checked against maxOptions above.
+	for _, ct := range aggregate {
+		h.Write(ct.A.Bytes())
+		h.Write(ct.B.Bytes())
 	}
-	var out [32]byte
 	h.Sum(out[:0])
-	return out
+	return out, nil
 }
 
 // AggregateHash returns the hash that pins the aggregate. Authorities include

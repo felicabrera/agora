@@ -362,8 +362,15 @@ func TestNewDecryptionValidatesTheAggregate(t *testing.T) {
 func TestAggregateHashBindsEveryElement(t *testing.T) {
 	f := newTallyFixture(t, "hash")
 	id := f.frozen.ElectionID()
-	base := aggregateHash(id, f.agg)
-	seen := map[[32]byte]string{base: "base"}
+	hash := func(id [32]byte, agg []elgamal.Ciphertext) [32]byte {
+		t.Helper()
+		h, err := aggregateHash(id, agg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	seen := map[[32]byte]string{hash(id, f.agg): "base"}
 	add := func(name string, h [32]byte) {
 		if prev, dup := seen[h]; dup {
 			t.Errorf("%s hashes like %s", name, prev)
@@ -373,18 +380,25 @@ func TestAggregateHashBindsEveryElement(t *testing.T) {
 	for j := range f.agg {
 		a := slices.Clone(f.agg)
 		a[j].A = a[j].A.Add(f.g.Generator())
-		add(fmt.Sprintf("A_%d", j), aggregateHash(id, a))
+		add(fmt.Sprintf("A_%d", j), hash(id, a))
 		b := slices.Clone(f.agg)
 		b[j].B = b[j].B.Add(f.g.Generator())
-		add(fmt.Sprintf("B_%d", j), aggregateHash(id, b))
+		add(fmt.Sprintf("B_%d", j), hash(id, b))
 	}
 	swapped := slices.Clone(f.agg)
 	swapped[0], swapped[1] = swapped[1], swapped[0]
-	add("swapped options", aggregateHash(id, swapped))
-	add("fewer options", aggregateHash(id, f.agg[:2]))
+	add("swapped options", hash(id, swapped))
+	add("fewer options", hash(id, f.agg[:2]))
 	other := id
 	other[0] ^= 1
-	add("other election", aggregateHash(other, f.agg))
+	add("other election", hash(other, f.agg))
+
+	if _, err := aggregateHash(id, nil); err == nil {
+		t.Error("hashed an empty aggregate")
+	}
+	if _, err := aggregateHash(id, make([]elgamal.Ciphertext, maxOptions+1)); err == nil {
+		t.Error("hashed an aggregate with more than maxOptions ciphertexts")
+	}
 }
 
 // TestConcurrentSubmissionsAndPublication is PT-33: simultaneous and repeated
