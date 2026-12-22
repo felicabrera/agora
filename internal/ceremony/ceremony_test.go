@@ -145,9 +145,9 @@ func TestDKGOutputIsInterchangeable(t *testing.T) {
 	// Each holder decrypts locally with its own share; only partials travel.
 	var partials []threshold.PartialDecryption
 	for _, r := range results[1:4] {
-		p, err := r.Shares[0].PartialDecrypt(g, testElectionID, ct.A, rand.Reader)
-		if err != nil {
-			t.Fatal(err)
+		p, perr := r.Shares[0].PartialDecrypt(g, testElectionID, ct.A, rand.Reader)
+		if perr != nil {
+			t.Fatal(perr)
 		}
 		partials = append(partials, p)
 	}
