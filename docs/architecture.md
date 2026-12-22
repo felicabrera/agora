@@ -384,9 +384,23 @@ air-gapped. Queda abierto si los votos de una urna que no pudo exportar se recup
 después: depende de si su disco tiene una clave de recuperación además del TPM, y lo
 decide el equipo con Stefano.
 
-El TPM, el lector de tarjeta y la impresora (VVPAT) están detrás de interfaces con
-implementaciones simuladas, así que todo se desarrolla y se prueba sin el hardware. La
-aplicación va en `cmd/agora-urna`; la web, en `web/`.
+**Papeles de la urna (22/12/2026).** La urna imprime dos papeles que no comparten ningún
+dato (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción
+elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventana de la
+impresora, lo confirma o lo rechaza, y cae suelto al cajón sellado para el recuento. No
+lleva código de verificación, hash, hora, número correlativo, banca, sesión, parada, QR
+ni logo. Después de la confirmación, una segunda impresora del mismo modelo entrega el
+comprobante del votante, con el código de verificación (Especificación Criptográfica,
+sección 4.9), el nombre de la elección y la fecha, sin la opción, la mesa ni la hora. Si
+el papel de control llevara el código, quien abra el cajón podría ligar la opción de
+cualquiera que le muestre su comprobante; la hora y el orden permitirían cruzar el papel
+con el diario o con la fila, por eso la mesa mezcla los papeles antes del recuento. Una
+falla de la impresora del comprobante no detiene la emisión: la mesa la anota en el acta
+y la pantalla final muestra el código.
+
+El TPM, el lector de tarjeta y las dos impresoras (papel de control y comprobante) están
+detrás de interfaces con implementaciones simuladas, así que todo se desarrolla y se
+prueba sin el hardware. La aplicación va en `cmd/agora-urna`; la web, en `web/`.
 
 ### 8. Facilidad de uso como requisito de entrada
 

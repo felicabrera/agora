@@ -22,6 +22,13 @@ checks it.
   authority; combining and publishing is one state transition
   ([#62](https://github.com/felicabrera/agora/pull/62)).
 
+### Changed
+
+- Architecture decision 7 describes the two papers the voting machine prints:
+  the VVPAT paper with the chosen option, which drops into the sealed box, and
+  the voter's receipt with the verification code, from a second printer, with
+  no data in common ([#PR](https://github.com/felicabrera/agora/pull/PR)).
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
