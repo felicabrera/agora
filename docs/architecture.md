@@ -396,7 +396,9 @@ el papel de control llevara el código, quien abra el cajón podría ligar la op
 cualquiera que le muestre su comprobante; la hora y el orden permitirían cruzar el papel
 con el diario o con la fila, por eso la mesa mezcla los papeles antes del recuento. Una
 falla de la impresora del comprobante no detiene la emisión: la mesa la anota en el acta
-y la pantalla final muestra el código.
+y la pantalla final muestra el código. Cada impresora se identifica por su número de serie
+USB, declarado en el perfil del hardware, para que la opción nunca salga por la impresora
+del comprobante; si no coinciden, la urna no abre.
 
 El TPM, el lector de tarjeta y las dos impresoras (papel de control y comprobante) están
 detrás de interfaces con implementaciones simuladas, así que todo se desarrolla y se
