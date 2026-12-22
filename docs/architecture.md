@@ -289,6 +289,14 @@ Dealer con reparto verificado (Lite) y DKG de Pedersen sin dealer (Pro) producen
 salida: la clave pública de la elección y los shares de los trustees que consume el
 descifrado por umbral de `crypto/threshold`. El escrutinio no distingue cómo se generaron.
 
+La interfaz es `Ceremony` en `internal/ceremony`. La salida común lleva, además de la clave
+pública y los shares, los compromisos de Feldman y las claves de verificación `Y_i`, y lo
+público se deriva solo de los compromisos (`NewPublic`). Así cada autoridad comprueba su
+share sin confiar en quien lo generó, el manifiesto publica las `Y_i` contra las que se
+verifican los parciales, y Lite y Pro no pueden derivar las `Y_i` de formas distintas. La
+interfaz se limita a lo que ambas implementaciones comparten: las rondas, el transporte y
+las quejas del DKG quedan dentro de su implementación. Detalle en `docs/ceremonia.md`.
+
 ### 5. Modos de FARO como configuración
 
 **Público**, **Restringido** y **Diferido** son modos de configuración de un mismo log, no
