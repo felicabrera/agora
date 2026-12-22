@@ -164,10 +164,11 @@ aunque llegue el titular.
 **Habilitación en la urna.** La urna no habilita bancas después del fin de la sesión. Un
 voto habilitado antes del fin puede terminar; si a los 5 minutos del fin no terminó, la
 habilitación se cancela y la cancelación queda en el diario. Si la entrada del voto todavía
-no está en los dos discos, la banca no se consume. Si ya está y el papel de control salió
-sin que el votante lo confirmara, la urna escribe una anulación por plazo en los dos
-discos, que libera la banca, imprime la banda «ANULADO» debajo del papel y lo deja caer al
-cajón, y la mesa lo anota en el acta, igual que un rechazo. Un solo
+no está en los dos discos, la banca no se consume. Si ya está y no tiene confirmación, haya
+salido o no el papel de control, la mesa indica en la pantalla si hay un papel en la
+ventana y la urna escribe esa respuesta con una anulación por plazo en los dos discos, que
+libera la banca; después imprime la banda «ANULADO», debajo del papel si estaba o sola, la
+deja caer al cajón, y la mesa lo anota en el acta. Un solo
 hilo consume la banca y registra el voto en una misma entrada del diario, que se sincroniza
 en los dos discos antes de imprimir el papel de control.
 
@@ -200,6 +201,10 @@ los dos tiene una anulación de esa entrada.
 - Si un disco tiene una anulación que el otro no tiene, la urna copia al otro disco lo
   que le falte, el voto y la anulación en ese orden. Es una recuperación que un corte
   anterior dejó a medias.
+- Si un disco tiene un número de intento de impresión o una respuesta de la mesa sobre la
+  ventana que el otro no tiene, la urna lo copia al otro disco antes de imprimir nada o
+  habilitar a nadie. Esos registros no son votos ni anulaciones, y esa diferencia no
+  detiene la emisión.
 
 Con este orden, un segundo corte en cualquier momento de la recuperación deja el voto
 anulado: o la anulación todavía no se escribió y el voto sigue en un solo disco, o la
@@ -210,7 +215,10 @@ votar de nuevo; la ingesta deja la papeleta anulada fuera del cómputo. Si la ú
 la urna no sabe si la banda «ANULADO» llegó a salir: la imprime de nuevo sobre lo que haya
 en la ventana y lo deja caer, y la mesa confirma que la anulación está en el acta antes de
 que se habilite a otro. Si la última entrada de voto cuenta y no tiene confirmación, la
-urna no sabe si el papel de control llegó a salir. Cada impresión del papel de control
+urna no sabe si el papel de control llegó a salir. Si ya pasaron 5 minutos del fin de la
+sesión, según el reloj corregido, sigue la regla del plazo: registra la respuesta de la
+mesa sobre la ventana con una anulación por plazo, imprime la banda y no reimprime. Si no,
+reimprime como sigue. Cada impresión del papel de control
 tiene un número de intento, que la urna escribe en los dos discos antes de imprimir; el
 primero va en la entrada del voto. Antes de imprimir la banda, la mesa indica en la
 pantalla si hay un papel en la ventana, y la urna escribe esa respuesta en los dos discos
@@ -416,8 +424,9 @@ elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventan
 impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
 correlativo, banca, sesión, parada, QR ni logo. Los dos casos caen sueltos al mismo cajón sellado:
 el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. Los papeles
-con banda y con opción se concilian con las anulaciones por rechazo y por plazo del diario
-más los intentos de impresión que la recuperación registró con un papel en la ventana; las
+con banda y con opción se concilian con las anulaciones por rechazo del diario más las
+anulaciones por plazo y los intentos de impresión que se registraron con un papel en la
+ventana; las
 anulaciones de recuperación de un voto que quedó en un solo disco no tienen papel y quedan
 fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. La
 urna solo reimprime el papel de control después de imprimir «ANULADO» sobre el anterior, y
@@ -565,7 +574,7 @@ Reglas generales, que valen para todo el código:
 | C-14 | Original, copia y reenvío de un lote al mismo tiempo. | Bloqueo por mesa con máquina de estados; el reenvío es idempotente por el hash del lote. | `internal/batch` |
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
-| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del papel de control; una habilitación sin voto registrado no consume la banca; un papel de control rechazado anula la entrada en los dos discos y libera la banca; al fin de sesión, un papel de control impreso y sin confirmar a los 5 minutos se anula por plazo con la banda ANULADO; al reiniciar, una última anulación por rechazo o por plazo vuelve a imprimir la banda ANULADO, una última entrada que cuenta sin confirmación registra en los dos discos lo que la mesa ve en la ventana para ese intento de impresión, imprime ANULADO y después reimprime el papel de control sin marca para que el votante lo confirme o lo rechace, y una última entrada confirmada reimprime el comprobante del votante, o muestra el código si esa impresora falla; una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
+| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del papel de control; una habilitación sin voto registrado no consume la banca; un papel de control rechazado anula la entrada en los dos discos y libera la banca; un voto en los dos discos sin confirmar a los 5 minutos del fin de sesión, también si la urna reinicia después de ese plazo, se anula por plazo con lo que la mesa ve en la ventana y la banda ANULADO; un intento de impresión o una respuesta de la mesa que falta en un disco se copia antes de seguir; al reiniciar, una última anulación por rechazo o por plazo vuelve a imprimir la banda ANULADO, una última entrada que cuenta sin confirmación registra en los dos discos lo que la mesa ve en la ventana para ese intento de impresión, imprime ANULADO y después reimprime el papel de control sin marca para que el votante lo confirme o lo rechace, y una última entrada confirmada reimprime el comprobante del votante, o muestra el código si esa impresora falla; una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
 | C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; el valor vigente de una celda sube solo en el conteo de la última franja, si esa franja trae 5 o más votos, y los votos de franjas con menos de 5 no se publican en vivo, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
