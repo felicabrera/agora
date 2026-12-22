@@ -402,7 +402,8 @@ decide el equipo con Stefano.
 **Papeles de la urna (22/12/2026).** La urna imprime dos papeles que solo comparten el
 nombre de la elección (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción
 elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventana de la
-impresora y lo confirma o lo rechaza. Los dos casos caen sueltos al mismo cajón sellado:
+impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
+correlativo, banca, sesión, parada, QR ni logo. Los dos casos caen sueltos al mismo cajón sellado:
 el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. Los papeles
 con banda y con opción se concilian con las anulaciones por rechazo del diario más las
 reimpresiones del papel de control en las que el acta anota un papel en la ventana; las
@@ -410,9 +411,7 @@ anulaciones de recuperación de un voto que quedó en un solo disco no tienen pa
 fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. La
 urna solo reimprime el papel de control después de imprimir «ANULADO» sobre el anterior, y
 la reimpresión no lleva marca, para que nunca haya dos papeles válidos del mismo voto ni
-una marca que el papel del cajón comparta con el comprobante. No
-lleva código de verificación, hash, hora, número correlativo, banca, sesión, parada, QR
-ni logo. Después de la confirmación, una segunda impresora del mismo modelo entrega el
+una marca que el papel del cajón comparta con el comprobante. Después de la confirmación, una segunda impresora del mismo modelo entrega el
 comprobante del votante, con el código de verificación (Especificación Criptográfica,
 sección 4.9), el nombre de la elección y la fecha, sin la opción, la mesa ni la hora. Si
 el papel de control llevara el código, quien abra el cajón podría ligar la opción de
