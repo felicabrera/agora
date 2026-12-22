@@ -115,9 +115,11 @@ crypto/group/        # interfaz del grupo + backend ristretto255
 crypto/elgamal/      # ElGamal exponencial
 crypto/zkp/          # OR-proof {0,1} + prueba 1-de-C
 crypto/threshold/    # Shamir + descifrado por umbral
+crypto/ballot/       # papeleta cifrada con sus pruebas y serialización canónica
 cmd/agora-api/       # servidor de la API de elección
 cmd/agorakit/        # CLI de operador
 internal/config/     # configuración por entorno
+internal/election/   # manifiesto canónico, election_id y regla de publicación del resultado
 internal/version/    # información de build estampada por el toolchain
 ```
 
