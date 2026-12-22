@@ -4,11 +4,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestCeremonyDealerThenVerify(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the dealer runs only on Linux and macOS")
+	}
 	dir := filepath.Join(t.TempDir(), "c")
 	if err := runCeremonyDealer([]string{"--n", "5", "--t", "3", "--out", dir}); err != nil {
 		t.Fatalf("dealer: %v", err)
@@ -80,8 +84,9 @@ func TestCeremonyDealerRefusesExistingDirectory(t *testing.T) {
 func TestPublishSetLeavesNothingOnFailure(t *testing.T) {
 	parent := t.TempDir()
 	out := filepath.Join(parent, "c")
+	saved := renameDir
 	renameDir = func(string, string) error { return errors.New("injected rename failure") }
-	t.Cleanup(func() { renameDir = os.Rename })
+	t.Cleanup(func() { renameDir = saved })
 	files := map[string][]byte{"authority-1.json": []byte("secret\n"), "public.json": []byte("{}\n")}
 	if err := publishSet(out, files); err == nil {
 		t.Fatal("publishSet reported success after a failed rename")
@@ -126,6 +131,9 @@ func TestDealerRefusesLeftoverStagingAndWindows(t *testing.T) {
 	}
 	if err := runCeremonyDealer([]string{"--out", out}); err == nil {
 		t.Fatal("dealer ran next to a leftover staging directory")
+	}
+	if err := dealerPreconditions("linux", filepath.Join(t.TempDir(), stagingPrefix+"final")); err == nil {
+		t.Error("dealer accepted an --out name with the reserved staging prefix")
 	}
 	if _, err := os.Lstat(out); err == nil {
 		t.Error("a refused run created --out")

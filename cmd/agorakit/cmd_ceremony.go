@@ -113,9 +113,12 @@ const stagingPrefix = ".ceremony-staging-"
 //     no-replace rename that publishSet relies on.
 //   - --out already exists: a rerun must not mix old and new shares or replace
 //     shares that were already handed out.
-//   - A staging directory left by an interrupted run sits next to --out: it may
-//     hold every share of an earlier dealing, so the operator has to destroy it
-//     knowingly before dealing again.
+//   - The name of --out starts with the staging prefix, which is reserved so
+//     that a published ceremony can never be mistaken for staging.
+//   - A staging directory sits next to --out: it belongs to a run in progress
+//     or to one that was interrupted, and may hold every share of a dealing,
+//     so the operator has to check and destroy it knowingly before dealing
+//     again.
 func dealerPreconditions(goos, out string) error {
 	if goos != "linux" && goos != "darwin" {
 		return fmt.Errorf("ceremony dealer: not supported on %s; run it on Linux or macOS, where the share files are private (mode 0600) and the set is published atomically", goos)
@@ -125,6 +128,9 @@ func dealerPreconditions(goos, out string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("ceremony dealer: %w", err)
 	}
+	if strings.HasPrefix(filepath.Base(filepath.Clean(out)), stagingPrefix) {
+		return fmt.Errorf("ceremony dealer: --out may not start with %q, which is reserved for the dealer's staging directories", stagingPrefix)
+	}
 	parent := filepath.Dir(filepath.Clean(out))
 	entries, err := os.ReadDir(parent)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -132,7 +138,7 @@ func dealerPreconditions(goos, out string) error {
 	}
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), stagingPrefix) {
-			return fmt.Errorf("ceremony dealer: %s is left over from an interrupted run and may hold secret shares; destroy it before dealing again", filepath.Join(parent, e.Name()))
+			return fmt.Errorf("ceremony dealer: %s belongs to another dealer run in progress or to an interrupted run, and may hold secret shares; make sure no run is active, then destroy it before dealing again", filepath.Join(parent, e.Name()))
 		}
 	}
 	return nil
@@ -171,10 +177,34 @@ func publishSet(out string, files map[string][]byte) (err error) {
 			return err
 		}
 	}
+	// The files are synced; sync the directory entries too, so a crash after
+	// the rename cannot leave out with some files missing.
+	if err = syncDir(staging); err != nil {
+		return fmt.Errorf("syncing the staging directory: %w", err)
+	}
 	if err = renameDir(staging, out); err != nil {
 		return fmt.Errorf("publishing the ceremony to %s: %w", out, err)
 	}
+	if serr := syncDir(parent); serr != nil {
+		// out is already published and complete in memory; say so, so the
+		// operator does not assume nothing was written.
+		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", out, parent, serr)
+	}
 	return nil
+}
+
+// syncDir flushes a directory's entries to disk.
+func syncDir(dir string) (err error) {
+	d, err := os.Open(dir) // #nosec G304 -- the dealer's own output or staging directory
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := d.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	return d.Sync()
 }
 
 // writeNew creates path with mode 0600 and fails if it already exists: a rerun

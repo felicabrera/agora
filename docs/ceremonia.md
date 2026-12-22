@@ -47,8 +47,11 @@ $ agorakit ceremony verify --share ceremonia/authority-2.json --public ceremonia
 reemplaza lo que ya exista. Si algo falla antes, borra el directorio temporal: una corrida que
 falla no deja una ceremonia a medias y dos corridas a la vez no mezclan archivos. Si el
 proceso muere a mitad de camino no puede limpiar, y el directorio temporal puede tener todos
-los shares: la corrida siguiente se niega a repartir hasta que el operador lo destruya. El
-comando no imprime shares.
+los shares: la corrida siguiente se niega a repartir hasta que el operador compruebe que no hay
+otra corrida activa y lo destruya. Antes de publicar, el dealer sincroniza los archivos y el
+directorio, para que un corte de luz no deje `--out` con archivos faltantes. El prefijo
+`.ceremony-staging-` queda reservado y `--out` no puede empezar con él, así una ceremonia
+publicada nunca se confunde con un directorio temporal. El comando no imprime shares.
 
 El dealer corre solo en Linux y macOS. En Windows, Go no convierte el modo 0600 en permisos
 privados, así que los archivos de las autoridades heredarían los permisos de la carpeta, y
