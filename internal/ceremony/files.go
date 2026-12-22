@@ -165,7 +165,12 @@ func ParseAuthority(data []byte) (group.Group, Authority, error) {
 	if err = checkParams(f.N, f.T); err != nil {
 		return nil, Authority{}, err
 	}
-	if f.Index < 1 || f.Index > uint64(f.N) { //nolint:gosec // f.N was just checked to be in 1..65535
+	// Bound the index by the same limit as N before converting it, so the
+	// comparison with N happens in int without any narrowing conversion.
+	if f.Index < 1 || f.Index > maxAuthorities {
+		return nil, Authority{}, fmt.Errorf("ceremony: authority index %d is outside 1..%d", f.Index, f.N)
+	}
+	if index := int(f.Index); index > f.N {
 		return nil, Authority{}, fmt.Errorf("ceremony: authority index %d is outside 1..%d", f.Index, f.N)
 	}
 	commitments, err := decodeElements(g, "commitment", f.Commitments, f.T)
