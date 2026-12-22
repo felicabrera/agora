@@ -154,13 +154,23 @@ func Deal(g group.Group, n, t int, rand io.Reader) (group.Scalar, []Share, error
 // polynomial is f(z) = x + a_1 z + … + a_{t-1} z^{t-1} with random coefficients;
 // share i is f(i).
 func SplitSecret(g group.Group, x group.Scalar, n, t int, rand io.Reader) ([]Share, error) {
+	coeffs, err := samplePolynomial(g, x, n, t, rand)
+	if err != nil {
+		return nil, err
+	}
+	return evaluateShares(g, coeffs, n), nil
+}
+
+// samplePolynomial returns the coefficients of f(z) = x + a_1 z + … +
+// a_{t-1} z^{t-1}, with coeffs[0] = x and the other t-1 drawn from rand. It
+// validates t and n, so every dealing path rejects the same inputs.
+func samplePolynomial(g group.Group, x group.Scalar, n, t int, rand io.Reader) ([]group.Scalar, error) {
 	if t < 1 || t > n {
 		return nil, fmt.Errorf("threshold: need 1 <= t <= n, got t=%d n=%d", t, n)
 	}
 	if n > maxIndex {
 		return nil, fmt.Errorf("threshold: at most %d authorities, got n=%d", maxIndex, n)
 	}
-	// coeffs[0] is the secret; the remaining t-1 are random.
 	coeffs := make([]group.Scalar, t)
 	coeffs[0] = x
 	for k := 1; k < t; k++ {
@@ -170,7 +180,12 @@ func SplitSecret(g group.Group, x group.Scalar, n, t int, rand io.Reader) ([]Sha
 		}
 		coeffs[k] = c
 	}
+	return coeffs, nil
+}
 
+// evaluateShares evaluates the polynomial at 1..n.
+func evaluateShares(g group.Group, coeffs []group.Scalar, n int) []Share {
+	t := len(coeffs)
 	shares := make([]Share, n)
 	for idx := 1; idx <= n; idx++ {
 		i := g.ScalarFromUint64(uint64(idx))
@@ -181,7 +196,7 @@ func SplitSecret(g group.Group, x group.Scalar, n, t int, rand io.Reader) ([]Sha
 		}
 		shares[idx-1] = Share{Index: uint64(idx), Value: acc}
 	}
-	return shares, nil
+	return shares
 }
 
 // PartialDecrypt computes this authority's partial decryption D_i = x_i*A in
