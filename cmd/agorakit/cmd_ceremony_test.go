@@ -1,0 +1,89 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCeremonyDealerThenVerify(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "c")
+	if err := runCeremonyDealer([]string{"--n", "5", "--t", "3", "--out", dir}); err != nil {
+		t.Fatalf("dealer: %v", err)
+	}
+	pub := filepath.Join(dir, publicFileName)
+	for i := uint64(1); i <= 5; i++ {
+		path := filepath.Join(dir, authorityFileName(i))
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %v, want 0600", path, info.Mode().Perm())
+		}
+		if err := runCeremonyVerify([]string{"--share", path, "--public", pub}); err != nil {
+			t.Errorf("authority %d: %v", i, err)
+		}
+	}
+
+	// A share swapped in from another authority's file does not verify.
+	a3, a4 := filepath.Join(dir, authorityFileName(3)), filepath.Join(dir, authorityFileName(4))
+	b3, _ := os.ReadFile(a3)
+	b4, _ := os.ReadFile(a4)
+	share3 := fieldOf(t, string(b3), "share")
+	share4 := fieldOf(t, string(b4), "share")
+	if err := os.WriteFile(a3, []byte(strings.Replace(string(b3), share3, share4, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCeremonyVerify([]string{"--share", a3, "--public", pub}); err == nil {
+		t.Error("an altered share verified")
+	}
+
+	// A second run into the same directory refuses and leaves the files as they were.
+	before, _ := os.ReadFile(a4)
+	if err := runCeremonyDealer([]string{"--out", dir}); err == nil {
+		t.Error("dealer overwrote an existing ceremony")
+	}
+	after, _ := os.ReadFile(a4)
+	if string(before) != string(after) {
+		t.Error("a refused rerun changed a share file")
+	}
+}
+
+func TestCeremonyDealerRejectsBadFlags(t *testing.T) {
+	out := t.TempDir()
+	for _, args := range [][]string{
+		{"--n", "5", "--t", "6", "--out", out},
+		{"--n", "5", "--t", "0", "--out", out},
+		{"--n", "5", "--t", "3"},
+		{"--n", "5", "--t", "3", "--out", out, "extra"},
+	} {
+		if err := runCeremonyDealer(args); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+	entries, _ := os.ReadDir(out)
+	if len(entries) != 0 {
+		t.Errorf("a rejected run wrote %d files", len(entries))
+	}
+}
+
+func TestCeremonyUnknownSubcommand(t *testing.T) {
+	if err := runCeremony([]string{"nope"}); err == nil {
+		t.Error("accepted an unknown subcommand")
+	}
+}
+
+// fieldOf returns the string value of a top-level JSON field of the files the
+// ceremony writes, which hold one field per line.
+func fieldOf(t *testing.T, doc, name string) string {
+	t.Helper()
+	key := `"` + name + `": "`
+	i := strings.Index(doc, key)
+	if i < 0 {
+		t.Fatalf("no field %q", name)
+	}
+	rest := doc[i+len(key):]
+	return rest[:strings.Index(rest, `"`)]
+}
