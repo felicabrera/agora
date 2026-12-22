@@ -13,6 +13,15 @@ checks it.
 
 ## [Unreleased]
 
+### Added
+
+- `internal/election.Decryption`, the rule that makes a result publishable: it
+  pins the aggregate by its hash, takes one submission of partial decryptions
+  per authority and publishes only through `threshold.Combine` with at least t
+  valid proofs. An invalid proof blocks the publication and names the
+  authority; combining and publishing is one state transition
+  ([#62](https://github.com/felicabrera/agora/pull/62)).
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
