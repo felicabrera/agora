@@ -295,7 +295,9 @@ deriva solo de los compromisos (`NewPublic`). Así cada autoridad comprueba su s
 confiar en quien lo generó, el manifiesto publica las `Y_i` contra las que se verifican los
 parciales, y Lite y Pro no pueden derivar las `Y_i` de formas distintas. Los shares quedan
 con quien los custodia: el dealer de Lite devuelve los n para repartirlos y cada participante
-del DKG de Pro devuelve solo el suyo, para que Pro no junte el secreto en ninguna corrida. La
+del DKG de Pro devuelve solo el suyo, para que Pro no junte el secreto en ninguna corrida.
+Tampoco se juntan después: cada autoridad calcula su parcial con su share y el escrutinio
+recibe solo parciales. La
 interfaz se limita a lo que ambas implementaciones comparten: las rondas, el transporte y
 las quejas del DKG quedan dentro de su implementación. Detalle en `docs/ceremonia.md`.
 

@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/felicabrera/agora/crypto/group"
 	"github.com/felicabrera/agora/internal/ceremony"
@@ -59,9 +61,7 @@ func runCeremonyDealer(args []string) error {
 	if *out == "" {
 		return errors.New("ceremony dealer: --out is required")
 	}
-	// Refuse before dealing if --out already exists, so a rerun cannot mix old
-	// and new shares or replace shares that were already handed out.
-	if err := refuseExisting(*out); err != nil {
+	if err := dealerPreconditions(runtime.GOOS, *out); err != nil {
 		return err
 	}
 
@@ -101,27 +101,61 @@ func runCeremonyDealer(args []string) error {
 	return nil
 }
 
-func refuseExisting(out string) error {
+const stagingPrefix = ".ceremony-staging-"
+
+// dealerPreconditions refuses, before any key is dealt, the situations in which
+// the dealer cannot keep its promises about the secret files.
+//
+//   - Anything but Linux and macOS. On Windows, Go does not turn mode 0600
+//     into a private access-control list, so the authority files would inherit
+//     whatever access the parent folder grants, and they hold a decryption
+//     quorum. Linux and macOS enforce the mode and also offer the atomic
+//     no-replace rename that publishSet relies on.
+//   - --out already exists: a rerun must not mix old and new shares or replace
+//     shares that were already handed out.
+//   - A staging directory left by an interrupted run sits next to --out: it may
+//     hold every share of an earlier dealing, so the operator has to destroy it
+//     knowingly before dealing again.
+func dealerPreconditions(goos, out string) error {
+	if goos != "linux" && goos != "darwin" {
+		return fmt.Errorf("ceremony dealer: not supported on %s; run it on Linux or macOS, where the share files are private (mode 0600) and the set is published atomically", goos)
+	}
 	if _, err := os.Lstat(out); err == nil {
 		return fmt.Errorf("ceremony dealer: %s already exists; refusing to overwrite or mix shares", out)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("ceremony dealer: %w", err)
 	}
+	parent := filepath.Dir(filepath.Clean(out))
+	entries, err := os.ReadDir(parent)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("ceremony dealer: %w", err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), stagingPrefix) {
+			return fmt.Errorf("ceremony dealer: %s is left over from an interrupted run and may hold secret shares; destroy it before dealing again", filepath.Join(parent, e.Name()))
+		}
+	}
 	return nil
 }
 
+// renameDir publishes the staging directory; tests replace it to make
+// publication fail after every file was written.
+var renameDir = renameNoReplace
+
 // publishSet makes the ceremony appear as a whole or not at all. It writes every
 // file into a fresh staging directory next to out, which only this run owns,
-// and renames that directory to out as the last step. If anything fails before
-// the rename, the staging directory and everything in it are removed, so a
-// failed run leaves no share behind. The rename fails if out has appeared and
-// is not empty in the meantime, so two concurrent runs cannot mix their files.
+// and moves that directory to out as the last step with a rename that refuses
+// to replace anything (renameNoReplace): if out has appeared in the meantime,
+// even as an empty directory, publication fails instead of replacing it. If
+// anything fails before the rename, the staging directory and every share in it
+// are removed. A process killed mid-run cannot clean up; the leftover staging
+// directory is then reported by dealerPreconditions on the next run.
 func publishSet(out string, files map[string][]byte) (err error) {
 	parent := filepath.Dir(filepath.Clean(out))
 	if err = os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	staging, err := os.MkdirTemp(parent, ".ceremony-staging-*")
+	staging, err := os.MkdirTemp(parent, stagingPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -137,7 +171,7 @@ func publishSet(out string, files map[string][]byte) (err error) {
 			return err
 		}
 	}
-	if err = os.Rename(staging, out); err != nil {
+	if err = renameDir(staging, out); err != nil {
 		return fmt.Errorf("publishing the ceremony to %s: %w", out, err)
 	}
 	return nil

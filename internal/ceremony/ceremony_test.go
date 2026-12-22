@@ -86,9 +86,10 @@ func TestDealerResultDecryptsWithAnyQuorum(t *testing.T) {
 // a Pedersen DKG with three dealers, where each authority's share is the sum of
 // the sub-shares it received and the commitments are the sums of the dealers'.
 // Each participant ends with its own Result holding only its own share, as the
-// Result contract requires, and all of them publish the same Public. Shares
-// taken one from each of t participants' Results then decrypt exactly like the
-// dealer's, which is architecture decision 4.
+// Result contract requires, and all of them publish the same Public. Three of
+// them each compute a partial decryption locally from their own Result, and the
+// combiner, which sees only those partials and the Public, recovers exactly
+// what the dealer's key would, which is architecture decision 4.
 func TestDKGOutputIsInterchangeable(t *testing.T) {
 	g := group.NewRistretto255()
 	const n, thresh, dealers = 5, 3, 3
@@ -141,11 +142,21 @@ func TestDKGOutputIsInterchangeable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var quorum []threshold.Share
+	// Each holder decrypts locally with its own share; only partials travel.
+	var partials []threshold.PartialDecryption
 	for _, r := range results[1:4] {
-		quorum = append(quorum, r.Shares...)
+		p, err := r.Shares[0].PartialDecrypt(g, testElectionID, ct.A, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		partials = append(partials, p)
 	}
-	if !decryptWith(t, g, results[0], ct, quorum).Equal(elgamal.PointFromCount(g, 9)) {
+	pub := results[0].Public
+	c, err := threshold.Combine(g, pub.T, testElectionID, pub.VerificationKeys, ct.A, partials)
+	if err != nil {
+		t.Fatalf("Combine: %v", err)
+	}
+	if !ct.B.Sub(c.XA).Equal(elgamal.PointFromCount(g, 9)) {
 		t.Fatal("DKG-shaped result did not decrypt")
 	}
 }
@@ -331,5 +342,24 @@ func TestMarshalRejectsIncompleteInput(t *testing.T) {
 	}
 	if _, err := MarshalAuthority(g, holeInCommitments, res.Shares[0]); err == nil {
 		t.Error("MarshalAuthority accepted a missing commitment")
+	}
+
+	// Counts that disagree with N and T would produce a file the parsers reject.
+	noCommitments := res.Public
+	noCommitments.Commitments = nil
+	fewKeys := res.Public
+	fewKeys.VerificationKeys = res.Public.VerificationKeys[:4]
+	for name, p := range map[string]Public{"no commitments": noCommitments, "four verification keys for n=5": fewKeys} {
+		if _, err := MarshalPublic(g, p); err == nil {
+			t.Errorf("MarshalPublic accepted %s", name)
+		}
+	}
+	if _, err := MarshalAuthority(g, noCommitments, res.Shares[0]); err == nil {
+		t.Error("MarshalAuthority accepted no commitments")
+	}
+	for _, idx := range []uint64{0, 6} {
+		if _, err := MarshalAuthority(g, res.Public, threshold.Share{Index: idx, Value: res.Shares[0].Value}); err == nil {
+			t.Errorf("MarshalAuthority accepted share index %d for n=5", idx)
+		}
 	}
 }

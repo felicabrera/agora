@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,25 +74,61 @@ func TestCeremonyDealerRefusesExistingDirectory(t *testing.T) {
 	assertNoStaging(t, parent)
 }
 
-// TestPublishSetLeavesNothingOnFailure: when the final rename cannot happen,
-// the staging directory and its shares are removed.
+// TestPublishSetLeavesNothingOnFailure: when the final rename fails after
+// every file was written, the staging directory, its shares and the empty
+// directory this run claimed are all removed.
 func TestPublishSetLeavesNothingOnFailure(t *testing.T) {
+	parent := t.TempDir()
+	out := filepath.Join(parent, "c")
+	renameDir = func(string, string) error { return errors.New("injected rename failure") }
+	t.Cleanup(func() { renameDir = os.Rename })
+	files := map[string][]byte{"authority-1.json": []byte("secret\n"), "public.json": []byte("{}\n")}
+	if err := publishSet(out, files); err == nil {
+		t.Fatal("publishSet reported success after a failed rename")
+	}
+	assertNoStaging(t, parent)
+	if _, err := os.Lstat(out); err == nil {
+		t.Error("a failed publish left --out behind")
+	}
+}
+
+// TestPublishSetRefusesAClaimedPath: a directory that appears at --out before
+// publication, even empty, is never replaced.
+func TestPublishSetRefusesAClaimedPath(t *testing.T) {
 	parent := t.TempDir()
 	out := filepath.Join(parent, "c")
 	if err := os.Mkdir(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A non-empty out makes the rename fail after every file was written.
-	if err := os.WriteFile(filepath.Join(out, "other"), nil, 0o600); err != nil {
-		t.Fatal(err)
+	if err := publishSet(out, map[string][]byte{"public.json": []byte("{}\n")}); err == nil {
+		t.Fatal("publishSet replaced a directory it did not create")
 	}
-	files := map[string][]byte{"authority-1.json": []byte("secret\n"), "public.json": []byte("{}\n")}
-	if err := publishSet(out, files); err == nil {
-		t.Fatal("publishSet replaced a non-empty directory")
+	if _, err := os.Lstat(out); err != nil {
+		t.Errorf("the existing directory was removed: %v", err)
 	}
 	assertNoStaging(t, parent)
-	if _, err := os.Stat(filepath.Join(out, "authority-1.json")); err == nil {
-		t.Error("a failed publish left a share in --out")
+}
+
+// TestDealerRefusesLeftoverStagingAndWindows: a staging directory from an
+// interrupted run blocks a new dealing until the operator destroys it, and the
+// dealer does not run on Windows.
+func TestDealerRefusesLeftoverStagingAndWindows(t *testing.T) {
+	parent := t.TempDir()
+	out := filepath.Join(parent, "c")
+	if err := dealerPreconditions("windows", out); err == nil {
+		t.Error("dealer accepted Windows")
+	}
+	if err := dealerPreconditions("linux", out); err != nil {
+		t.Fatalf("clean parent refused: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(parent, stagingPrefix+"123"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCeremonyDealer([]string{"--out", out}); err == nil {
+		t.Fatal("dealer ran next to a leftover staging directory")
+	}
+	if _, err := os.Lstat(out); err == nil {
+		t.Error("a refused run created --out")
 	}
 }
 
@@ -102,14 +139,17 @@ func assertNoStaging(t *testing.T, parent string) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".ceremony-staging-") {
+		if strings.HasPrefix(e.Name(), stagingPrefix) {
 			t.Errorf("staging directory %s left behind", e.Name())
 		}
 	}
 }
 
 func TestCeremonyDealerRejectsBadFlags(t *testing.T) {
-	out := t.TempDir()
+	// A path that does not exist yet, so the thresholds are what gets rejected
+	// and not the output directory.
+	parent := t.TempDir()
+	out := filepath.Join(parent, "c")
 	for _, args := range [][]string{
 		{"--n", "5", "--t", "6", "--out", out},
 		{"--n", "5", "--t", "0", "--out", out},
@@ -120,9 +160,9 @@ func TestCeremonyDealerRejectsBadFlags(t *testing.T) {
 			t.Errorf("accepted %v", args)
 		}
 	}
-	entries, _ := os.ReadDir(out)
+	entries, _ := os.ReadDir(parent)
 	if len(entries) != 0 {
-		t.Errorf("a rejected run wrote %d files", len(entries))
+		t.Errorf("a rejected run wrote %d entries", len(entries))
 	}
 }
 

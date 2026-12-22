@@ -11,8 +11,9 @@ será la segunda, con la misma salida.
 `Result.Public` es igual para toda implementación y todo participante. `Result.Shares` tiene
 solo los shares de los que esa corrida es custodia, cada uno con su índice. El dealer de Lite
 custodia los n hasta repartirlos, así que devuelve todos. Un participante del DKG de Pro
-custodia solo el suyo y devuelve uno, así que ninguna corrida tiene por sí sola un quórum: el
-descifrado junta un share de t resultados distintos.
+custodia solo el suyo y devuelve uno, así que ninguna corrida tiene por sí sola un quórum.
+Después de la ceremonia tampoco se juntan shares: cada autoridad usa el suyo en su máquina
+para calcular su parcial con la prueba, y quien combina recibe solo los parciales.
 
 ## Reparto verificado
 
@@ -41,10 +42,18 @@ $ agorakit ceremony verify --share ceremonia/authority-2.json --public ceremonia
   `t` de ellos son la clave de descifrado.
 - `public.json`: clave pública, compromisos y `Y_i`. No es secreto.
 
-`--out` no tiene que existir. El dealer escribe todo en un directorio temporal al lado y lo
-renombra a `--out` como último paso: una corrida que falla no deja shares sueltos ni una
-ceremonia a medias, y dos corridas a la vez no mezclan archivos. El comando no imprime
-shares. `verify` comprueba el share
+`--out` no tiene que existir. El dealer escribe todo en un directorio temporal al lado
+(`.ceremony-staging-*`) y lo mueve a `--out` como último paso, con un renombrado que nunca
+reemplaza lo que ya exista. Si algo falla antes, borra el directorio temporal: una corrida que
+falla no deja una ceremonia a medias y dos corridas a la vez no mezclan archivos. Si el
+proceso muere a mitad de camino no puede limpiar, y el directorio temporal puede tener todos
+los shares: la corrida siguiente se niega a repartir hasta que el operador lo destruya. El
+comando no imprime shares.
+
+El dealer corre solo en Linux y macOS. En Windows, Go no convierte el modo 0600 en permisos
+privados, así que los archivos de las autoridades heredarían los permisos de la carpeta, y
+juntos son la clave de descifrado. Linux y macOS respetan el modo y tienen el renombrado
+atómico sin reemplazo. `verify` comprueba el share
 contra los compromisos del mismo archivo; con `--public` comprueba además que sean los
 publicados, que es lo que detecta a un dealer que le dio a una autoridad un polinomio
 distinto al de las demás.

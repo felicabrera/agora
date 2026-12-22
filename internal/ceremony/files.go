@@ -79,10 +79,17 @@ func (a Authority) SameCommitments(p Public) bool {
 }
 
 // MarshalPublic encodes the published outcome. An incomplete Public (a missing
-// group, key or element) is an error, not a panic.
+// group, key or element, or counts that disagree with N and T) is an error,
+// not a panic or a file that ParsePublic would reject.
 func MarshalPublic(g group.Group, p Public) ([]byte, error) {
 	if g == nil {
 		return nil, errors.New("ceremony: missing group")
+	}
+	if err := checkCounts(p); err != nil {
+		return nil, err
+	}
+	if len(p.VerificationKeys) != p.N {
+		return nil, fmt.Errorf("ceremony: got %d verification keys, want n=%d", len(p.VerificationKeys), p.N)
 	}
 	pk, err := encodeElements("public key", []group.Element{p.PublicKey})
 	if err != nil {
@@ -108,10 +115,20 @@ func MarshalPublic(g group.Group, p Public) ([]byte, error) {
 }
 
 // MarshalAuthority encodes one authority's file. The result is secret. A share
-// or commitment that is missing is an error, not a panic.
+// or commitment that is missing, or counts that disagree with N and T, are an
+// error, not a panic or a file that ParseAuthority would reject.
 func MarshalAuthority(g group.Group, p Public, s threshold.Share) ([]byte, error) {
 	if g == nil {
 		return nil, errors.New("ceremony: missing group")
+	}
+	if err := checkCounts(p); err != nil {
+		return nil, err
+	}
+	if s.Index < 1 || s.Index > maxAuthorities {
+		return nil, fmt.Errorf("ceremony: share index %d is outside 1..%d", s.Index, p.N)
+	}
+	if index := int(s.Index); index > p.N {
+		return nil, fmt.Errorf("ceremony: share index %d is outside 1..%d", s.Index, p.N)
 	}
 	if s.Value == nil {
 		return nil, fmt.Errorf("ceremony: share %d has no value", s.Index)
@@ -221,6 +238,18 @@ func groupByName(name string) (group.Group, error) {
 		return group.NewRistretto255(), nil
 	}
 	return nil, fmt.Errorf("ceremony: unsupported group %q", name)
+}
+
+// checkCounts rejects a Public whose N, T and commitments disagree, which the
+// parsers would reject on the way back in.
+func checkCounts(p Public) error {
+	if err := checkParams(p.N, p.T); err != nil {
+		return err
+	}
+	if len(p.Commitments) != p.T {
+		return fmt.Errorf("ceremony: got %d commitments, want t=%d", len(p.Commitments), p.T)
+	}
+	return nil
 }
 
 func encodeElements(what string, es []group.Element) ([]string, error) {

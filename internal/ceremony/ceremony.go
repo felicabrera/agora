@@ -58,8 +58,12 @@ type Public struct {
 // Lite dealer is custodian of all N shares until it hands them out, so its
 // Result has all of them. A participant of the Pro DKG is custodian of its own
 // share only, so its Result has exactly one, and no single Run ever returns a
-// quorum. That keeps the dealerless custody of decision 4 inside the contract:
-// decryption gathers one share from each of t different Results.
+// quorum. That keeps the dealerless custody of decision 4 inside the contract.
+//
+// The custody holds after the ceremony too: a share never leaves its holder.
+// Each holder uses it locally to compute a partial decryption with its proof
+// (threshold.Share.PartialDecrypt), and whoever combines receives only those
+// partials (threshold.Combine), never the shares themselves.
 type Result struct {
 	Public Public
 	// Shares are secret; each goes to, or stays with, exactly one holder.
