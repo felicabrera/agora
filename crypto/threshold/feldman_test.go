@@ -2,6 +2,7 @@ package threshold
 
 import (
 	"crypto/rand"
+	"slices"
 	"testing"
 
 	"github.com/felicabrera/agora/crypto/group"
@@ -184,5 +185,51 @@ func TestDealVerifiableIsDeterministicForADeterministicReader(t *testing.T) {
 		if !a.Commitments[k].Equal(b.Commitments[k]) {
 			t.Fatalf("commitment %d differs between runs with the same randomness", k)
 		}
+	}
+}
+
+// TestAlteredCommitmentsDoNotVerify: tampering with any single commitment, or
+// reordering them, makes the shares fail against the altered set. The altered
+// set also yields a different public key or different Y_i, so nothing derived
+// from it can be mistaken for the dealer's.
+func TestAlteredCommitmentsDoNotVerify(t *testing.T) {
+	g := group.NewRistretto255()
+	d, err := DealVerifiable(g, 5, 3, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := g.ScalarBaseMul(g.ScalarFromUint64(1))
+	for k := range d.Commitments {
+		altered := slices.Clone(d.Commitments)
+		altered[k] = altered[k].Add(base)
+		for _, s := range d.Shares {
+			if VerifyShare(g, s, altered) {
+				t.Errorf("share %d verifies with commitment %d altered", s.Index, k)
+			}
+		}
+	}
+
+	// Index 1 is the exception: Y_1 = C_0 + C_1 + C_2 does not depend on the
+	// order of C_1 and C_2, so share 1 legitimately still verifies.
+	swapped := slices.Clone(d.Commitments)
+	swapped[1], swapped[2] = swapped[2], swapped[1]
+	for _, s := range d.Shares[1:] {
+		if VerifyShare(g, s, swapped) {
+			t.Errorf("share %d verifies with commitments 1 and 2 swapped", s.Index)
+		}
+	}
+
+	pk, err := d.Commitments.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	altered := slices.Clone(d.Commitments)
+	altered[0] = altered[0].Add(base)
+	apk, err := altered.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apk.Equal(pk) {
+		t.Error("altering C_0 leaves the public key unchanged")
 	}
 }
