@@ -96,7 +96,7 @@ distinto al de las demás.
   (sin permiso de escritura para el grupo ni para otros); si no, el dealer no reparte. Así
   ningún otro usuario puede cambiar las entradas de esa carpeta mientras el dealer corre.
   En macOS, además, la carpeta no puede tener entradas de ACL que den permisos a otros
-  usuarios; se ven con `ls -led carpeta`. El dealer no las lee porque macOS solo las expone
+  usuarios; se ven con `ls -leLd carpeta`, que sigue los enlaces simbólicos igual que el dealer. El dealer no las lee porque macOS solo las expone
   por una API de C, y sumar cgo al binario de la ceremonia complica compilarlo y auditarlo
   más de lo que aporta: una ACL así solo la pone el dueño de la carpeta o un administrador.
   Revisarlo es parte de preparar la máquina de la ceremonia.
