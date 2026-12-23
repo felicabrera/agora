@@ -30,6 +30,8 @@ checks it.
 
 ### Changed
 
+- Documentation and issue templates revised to match the current code
+  ([#67](https://github.com/felicabrera/agora/pull/67)).
 - Architecture decision 7 describes the two papers the voting machine prints:
   the VVPAT paper with the chosen option, which drops into the sealed box, and
   the voter's receipt with the verification code, from a second printer; the
