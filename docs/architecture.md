@@ -222,7 +222,9 @@ intento, imprime la banda y no reimprime. Si no, cada impresión del papel de co
 tiene un número de intento, que la urna escribe en los dos discos antes de imprimir; el
 primero va en la entrada del voto. La mesa indica en la pantalla si en la ventana hay un
 papel completo, uno incompleto o ninguno, y la urna escribe esa respuesta en los dos
-discos con el número del intento. Si el papel está completo, el votante lo confirma o lo
+discos con el número del intento. Incompleto quiere decir que se ve impresa una parte del
+papel de control; una tira en blanco cuenta como ninguno, con la misma regla que se usa en
+el recuento. Si el papel está completo, el votante lo confirma o lo
 rechaza como siempre y no se reimprime nada, así que no queda en el cajón un papel
 anulado con la opción que el votante eligió. Si está incompleto o no hay, la urna
 reimprime como sigue. Cada intento tiene una sola respuesta: si ya está
@@ -441,7 +443,9 @@ elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventan
 impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
 correlativo, banca, sesión, parada, QR ni logo. Los dos casos caen sueltos al mismo cajón sellado:
 el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. En el
-recuento, una tira con banda que tiene algo impreso del papel de control, con la opción o
+recuento no se puede saber a qué intento pertenece cada tira, porque el papel no lleva
+número, así que se clasifica con la misma regla que la mesa usó para responder sobre la
+ventana: una tira con banda que tiene algo impreso del papel de control, con la opción o
 sin ella, cuenta como un papel anulado, aunque lleve más de una banda por cortes
 repetidos; una tira que solo tiene bandas es una banda suelta. Los papeles anulados se
 concilian con los intentos de impresión anulados con un papel en la ventana, contando
