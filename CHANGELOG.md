@@ -28,6 +28,13 @@ checks it.
   (share and commitments) plus the public key as one set that appears whole or
   not at all, and checks a share against the commitments ([#63](https://github.com/felicabrera/agora/pull/63)).
 
+### Changed
+
+- Architecture decision 7 describes the two papers the voting machine prints:
+  the VVPAT paper with the chosen option, which drops into the sealed box, and
+  the voter's receipt with the verification code, from a second printer; the
+  two share only the election name ([#64](https://github.com/felicabrera/agora/pull/64)).
+
 ### Fixed
 
 - `agorakit ceremony dealer` requires the parent of `--out` to exist, opens it
