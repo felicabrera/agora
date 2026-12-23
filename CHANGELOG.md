@@ -36,6 +36,16 @@ checks it.
   the VVPAT paper with the chosen option, which drops into the sealed box, and
   the voter's receipt with the verification code, from a second printer; the
   two share only the election name ([#64](https://github.com/felicabrera/agora/pull/64)).
+- The `codeql.yml` workflow pins its actions by SHA, runs the security-extended
+  queries and keeps default setup's job names and categories
+  ([#50](https://github.com/felicabrera/agora/pull/50)).
+
+### Fixed
+
+- Dependabot pull requests could never merge: CodeQL default setup skipped them,
+  and Trivy, zizmor and Scorecard skipped their uploads, so the "Require code
+  scanning results" rule waited forever. All four now analyze and upload on
+  Dependabot pull requests ([#50](https://github.com/felicabrera/agora/pull/50)).
 
 ## [0.3.0] - 2026-12-21
 
