@@ -4,10 +4,11 @@
 // dispatch in main. No CLI framework, because the dependency surface of a voting
 // system is part of its threat model and a flag parser is not worth widening it.
 //
-// Today it carries the two subcommands that are useful before any protocol code
-// exists: `version`, and `keygen`, which exercises the ported crypto core end to
-// end and gives the team something real to check the build against. Election
-// setup, ballot casting and tally arrive with the MVP.
+// Today it carries the subcommands that are useful before the MVP exists:
+// `version`; `keygen`, which exercises the ported crypto core end to end; and
+// `ceremony`, the Lite key ceremony (`dealer`) with the check each authority runs
+// on its share (`verify`). Election setup, ballot casting and tally arrive with
+// the MVP.
 package main
 
 import (
@@ -22,8 +23,9 @@ var commands = map[string]struct {
 	summary string
 	run     func(args []string) error
 }{
-	"version": {"print build information", runVersion},
-	"keygen":  {"generate a threshold election key", runKeygen},
+	"version":  {"print build information", runVersion},
+	"keygen":   {"generate a threshold election key", runKeygen},
+	"ceremony": {"run or verify the key ceremony (dealer, verify)", runCeremony},
 }
 
 func main() {
@@ -50,7 +52,7 @@ func main() {
 
 func usage() {
 	fmt.Fprint(os.Stderr, "agorakit — ÁGORA operator CLI\n\nusage: agorakit <command> [flags]\n\ncommands:\n")
-	for _, name := range []string{"version", "keygen"} {
+	for _, name := range []string{"version", "keygen", "ceremony"} {
 		fmt.Fprintf(os.Stderr, "  %-10s %s\n", name, commands[name].summary)
 	}
 	fmt.Fprint(os.Stderr, "\nRun 'agorakit <command> -h' for the flags of a command.\n")

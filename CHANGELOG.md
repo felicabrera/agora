@@ -13,6 +13,48 @@ checks it.
 
 ## [Unreleased]
 
+### Added
+
+- `internal/election.Decryption`, the rule that makes a result publishable: it
+  pins the aggregate by its hash, takes one submission of partial decryptions
+  per authority and publishes only through `threshold.Combine` with at least t
+  valid proofs. An invalid proof blocks the publication and names the
+  authority; combining and publishing is one state transition
+  ([#62](https://github.com/felicabrera/agora/pull/62)).
+- Verifiable key ceremony for ÁGORA Lite: Feldman commitments and `VerifyShare`
+  in `crypto/threshold`, a minimal `Ceremony` interface with a dealer
+  implementation in `internal/ceremony` that drops the polynomial after dealing,
+  and `agorakit ceremony dealer|verify`, which writes one file per authority
+  (share and commitments) plus the public key as one set that appears whole or
+  not at all, and checks a share against the commitments ([#63](https://github.com/felicabrera/agora/pull/63)).
+
+### Changed
+
+- Architecture decision 7 describes the two papers the voting machine prints:
+  the VVPAT paper with the chosen option, which drops into the sealed box, and
+  the voter's receipt with the verification code, from a second printer; the
+  two share only the election name ([#64](https://github.com/felicabrera/agora/pull/64)).
+
+### Fixed
+
+- The `Release` workflow returns a published Release to draft when it cannot
+  read its tag back after publishing, instead of leaving it public without that
+  check ([#51](https://github.com/felicabrera/agora/pull/51)).
+
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- A health contract shared by the backend and the future frontend, in
+  `docs/health.md`: `status`, `component`, `version` and `commit`. The backend
+  serves it at `/v1/health`, public at `/api/v1/health`; `/health` stays
+  ([#59](https://github.com/felicabrera/agora/pull/59)).
+
+### Changed
+
+- Paths and methods the API does not serve return a JSON `404` instead of
+  `hello world!` ([#59](https://github.com/felicabrera/agora/pull/59)).
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -117,6 +159,7 @@ First versioned release: what `main` runs in production on 2026-12-14.
 - Go 1.26.12 for GO-2026-7052
   ([#35](https://github.com/felicabrera/agora/pull/35)).
 
-[Unreleased]: https://github.com/felicabrera/agora/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/felicabrera/agora/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/felicabrera/agora/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/felicabrera/agora/compare/f17636e...v0.2.0
 [0.1.0]: https://github.com/felicabrera/agora/tree/f17636e7d7473b53a369ae7c51d21bbd1c29624f
