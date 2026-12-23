@@ -218,15 +218,17 @@ que se habilite a otro. Si la última entrada de voto cuenta y no tiene confirma
 urna no sabe si el papel de control llegó a salir. Si ya pasaron 5 minutos del fin de la
 sesión, según el reloj corregido, sigue la regla del plazo: escribe una anulación por plazo
 que nombra el intento abierto, con la respuesta de la mesa sobre la ventana para ese
-intento, imprime la banda y no reimprime. Si no,
-reimprime como sigue. Cada impresión del papel de control
+intento, imprime la banda y no reimprime. Si no, cada impresión del papel de control
 tiene un número de intento, que la urna escribe en los dos discos antes de imprimir; el
-primero va en la entrada del voto. Antes de imprimir la banda, la mesa indica en la
-pantalla si hay un papel en la ventana, y la urna escribe esa respuesta en los dos discos
-con el número del intento que anula. Cada intento tiene una sola respuesta: si ya está
+primero va en la entrada del voto. La mesa indica en la pantalla si en la ventana hay un
+papel completo, uno incompleto o ninguno, y la urna escribe esa respuesta en los dos
+discos con el número del intento. Si el papel está completo, el votante lo confirma o lo
+rechaza como siempre y no se reimprime nada, así que no queda en el cajón un papel
+anulado con la opción que el votante eligió. Si está incompleto o no hay, la urna
+reimprime como sigue. Cada intento tiene una sola respuesta: si ya está
 registrada, la urna la reusa en cualquier rama, también en la del plazo, y no la vuelve a
-pedir. Recién entonces imprime la banda «ANULADO», que queda
-debajo del papel si estaba o sale sola, y la deja caer. Después escribe el intento
+pedir. Primero imprime la banda «ANULADO», que queda debajo del papel incompleto o sale
+sola, y la deja caer. Después escribe el intento
 siguiente e imprime el papel de control de nuevo, igual al original y sin marca de
 reimpresión, y el votante lo confirma o lo rechaza como siempre antes de que se habilite a
 otro. Si otro corte interrumpe la recuperación, la urna ya tiene la respuesta de la mesa
@@ -431,10 +433,15 @@ con banda y con opción se concilian con los intentos de impresión anulados con
 la ventana, contando cada intento una sola vez: los rechazos, que siempre tienen papel, más
 los intentos que la recuperación o el plazo registraron con papel; las
 anulaciones de recuperación de un voto que quedó en un solo disco no tienen papel y quedan
-fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. En el
-recuento, los papeles con banda se cuentan sin leer la opción, y el acta anota rechazos,
-anulaciones por plazo y recuperaciones sin identificar al votante, para que un papel
-anulado no se pueda ligar con quien votó. La
+fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. La impresora térmica no puede tapar lo que ya imprimió ni
+retroceder el papel, así que el ocultamiento de un papel anulado es de procedimiento: en
+el recuento, apenas aparece un papel con banda, quien lo encuentra lo dobla con la cara
+impresa hacia adentro sin leerlo en voz alta ni mostrarlo, y los papeles doblados se
+cuentan y se cierran en un sobre firmado por la mesa que solo se abre por orden de la
+comisión electoral o en una auditoría. El acta anota rechazos, anulaciones por plazo y
+recuperaciones sin identificar al votante. Con la reimpresión solo para papeles
+incompletos, los papeles anulados que muestran la opción elegida quedan reducidos a los
+del plazo y a impresiones cortadas a medias; ese riesgo residual queda aceptado y escrito. La
 urna solo reimprime el papel de control después de imprimir «ANULADO» sobre el anterior, y
 la reimpresión no lleva marca, para que nunca haya dos papeles válidos del mismo voto ni
 una marca que el papel del cajón comparta con el comprobante. Después de la confirmación, una segunda impresora del mismo modelo entrega el
