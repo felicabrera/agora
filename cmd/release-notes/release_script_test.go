@@ -797,21 +797,53 @@ func TestReleaseScriptDeletesTheReleaseWhenTheTagMovedAfterPublishing(t *testing
 }
 
 // After publishing, a tag that cannot be read is a check that could not be made,
-// not a tag that moved: the Release is not deleted and the script fails.
-func TestReleaseScriptKeepsTheReleaseWhenItCannotVerifyAfterPublishing(t *testing.T) {
+// not a tag that moved: the Release is not deleted, it is turned back into a
+// draft by id so nothing unverified stays public, and the script fails.
+func TestReleaseScriptUnpublishesTheReleaseWhenItCannotVerifyAfterPublishing(t *testing.T) {
 	var out string
 	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, failAfterPublish: "commits/v" + mainVersion, output: &out})
 	if ok {
 		t.Fatal("release.sh succeeded, want a failure")
 	}
-	if len(publications(calls)) != 1 {
-		t.Fatalf("gh calls = %q, want the draft published", calls)
+	assertUnpublishedNotDeleted(t, calls)
+	if !strings.Contains(out, "Could not verify v"+mainVersion+" after publishing; the Release was turned back into a draft") {
+		t.Fatalf("output = %q, want the error about the check that could not be made", out)
+	}
+}
+
+// A tag that moved after publishing and then cannot be read is still a check
+// that could not be made: the Release goes back to a draft, it is not left public.
+func TestReleaseScriptUnpublishesWhenTheTagMovedAndCannotBeRead(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, movedAfterPublish: otherCommit, failAfterPublish: "commits/v" + mainVersion})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	assertUnpublishedNotDeleted(t, calls)
+}
+
+// assertUnpublishedNotDeleted checks that the draft was published, then turned
+// back into a draft by id, and that no Release was deleted or edited after that.
+func assertUnpublishedNotDeleted(t *testing.T, calls []string) {
+	t.Helper()
+	publish, unpublish := -1, -1
+	for i, c := range calls {
+		switch c {
+		case "api -X PATCH repos/owner/repo/releases/4242 -F draft=false -f make_latest=false":
+			publish = i
+		case "api -X PATCH repos/owner/repo/releases/4242 -F draft=true":
+			unpublish = i
+		}
+	}
+	if publish < 0 || unpublish < publish {
+		t.Fatalf("gh calls = %q, want the draft published and then turned back into a draft by id", calls)
 	}
 	if d := withPrefix(calls, "api -X DELETE "); len(d) != 0 {
 		t.Fatalf("deleted a Release that could not be checked: %q", d)
 	}
-	if !strings.Contains(out, "Could not verify v"+mainVersion+" after publishing") {
-		t.Fatalf("output = %q, want the error about the check that could not be made", out)
+	for _, c := range calls[unpublish+1:] {
+		if strings.HasPrefix(c, "release edit ") || strings.HasPrefix(c, "api -X PATCH ") {
+			t.Fatalf("gh calls = %q, want nothing changed after turning the Release back into a draft", calls)
+		}
 	}
 }
 

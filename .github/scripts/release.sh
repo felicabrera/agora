@@ -26,7 +26,8 @@
 # read again: if it does not name the commit, the draft is deleted by its id and
 # the script fails, so nothing is published without being verified. Only then is
 # the draft published, and the tag is read once more; if it moved meanwhile, that
-# Release is deleted by its id too. The tag is always kept.
+# Release is deleted by its id too; if it cannot be read, that Release is turned
+# back into a draft by its id, to be checked by hand. The tag is always kept.
 #
 # Latest: a Release is always created and published with make_latest=false. Only
 # ensure_latest marks the latest, and only a version whose tag is in main (if the
@@ -43,8 +44,11 @@
 #     run completes it. For the back-fill the next push completes it as well; for
 #     the version of main it does not, because the tag names a commit other than
 #     the pushed one and the run fails on purpose.
-#   - a draft was left: it has to be published or deleted by hand first, because
-#     any draft with a vMAJOR.MINOR.PATCH tag stops the run.
+#   - a draft was left: any draft with a vMAJOR.MINOR.PATCH tag stops the run.
+#     The safe way out is to delete it and rerun the original run, which checks
+#     the tag again; publish it by hand only after checking that its tag names
+#     the commit of that Release: BACKFILL_COMMIT for the back-fill, the pushed
+#     commit for the version of main (the error of the run names it).
 #
 # A Release counts as missing only when GitHub answers "release not found"; any
 # other error from the lookup stops the script. A Release that exists as a draft
@@ -300,10 +304,16 @@ release() {
 
   # Read it again once published. A tag moved in between makes the Release
   # describe another commit, so it is deleted by id and the tag kept. If the tag
-  # cannot be read the check could not be made: the Release is not deleted, since
-  # nothing says it is wrong.
+  # cannot be read the check could not be made: nothing says the Release is wrong,
+  # so it is not deleted, but it is turned back into a draft by id, so nothing
+  # unverified stays public. That draft stops the next runs until it is checked
+  # and published or deleted by hand.
   if ! bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"; then
-    echo "::error::Could not verify $tag after publishing; check that it points at $commit."
+    if gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=true > /dev/null; then
+      echo "::error::Could not verify $tag after publishing; the Release was turned back into a draft and the tag kept. Check that $tag points at $commit, then publish or delete the draft."
+    else
+      echo "::error::Could not verify $tag after publishing, nor turn its Release back into a draft; check that $tag points at $commit."
+    fi
     exit 1
   fi
   if [ "$bound" != "$commit" ]; then

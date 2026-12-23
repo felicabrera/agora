@@ -46,9 +46,6 @@ checks it.
   and Trivy, zizmor and Scorecard skipped their uploads, so the "Require code
   scanning results" rule waited forever. All four now analyze and upload on
   Dependabot pull requests ([#50](https://github.com/felicabrera/agora/pull/50)).
-
-### Fixed
-
 - `agorakit ceremony dealer` requires the parent of `--out` to exist and be
   writable only by the operator, opens it
   once and does every check, the staging, the publication and the sync inside
@@ -57,6 +54,9 @@ checks it.
   success only if `--out` leads to the folder it filled. Once the dealer
   succeeds the set survives a crash, provided the parent was already on disk
   ([#65](https://github.com/felicabrera/agora/pull/65)).
+- The `Release` workflow returns a published Release to draft when it cannot
+  read its tag back after publishing, instead of leaving it public without that
+  check ([#51](https://github.com/felicabrera/agora/pull/51)).
 
 ## [0.3.0] - 2026-12-21
 
