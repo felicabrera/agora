@@ -163,7 +163,7 @@ func TestFreezeRejectsInvalidManifests(t *testing.T) {
 		change func(m *Manifest)
 		want   string
 	}{
-		// Validations the card asks for.
+		// Required validations.
 		{"in-person channel without urns", func(m *Manifest) { m.InPerson.Tables = nil }, "declares no stations or urns"},
 		{"overlapping sessions", func(m *Manifest) { m.InPerson.Tables[1].Sessions[1] = iv(0, 11, 18) }, "overlaps"},
 		{"sessions out of order", func(m *Manifest) {
