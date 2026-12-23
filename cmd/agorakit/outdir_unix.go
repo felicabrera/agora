@@ -48,32 +48,46 @@ func openOut(out, dir, base string) (*outDir, error) {
 	return o, nil
 }
 
-// resolvedPath returns where the open folder was found, for messages only: the
-// dealer never uses it to reach the folder. It is kept only if it leads to the
-// same folder as the open descriptor, so a message never points elsewhere.
-func (o *outDir) resolvedPath() string {
-	real, err := filepath.EvalSymlinks(o.path)
-	if err != nil {
-		return ""
-	}
-	real, err = filepath.Abs(real)
-	if err != nil {
-		return ""
-	}
+// sameFolder reports whether path currently leads to the open folder.
+func (o *outDir) sameFolder(path string) bool {
 	var byPath, byFD unix.Stat_t
-	if unix.Stat(real, &byPath) != nil || unix.Fstat(o.fd(), &byFD) != nil || byPath.Dev != byFD.Dev || byPath.Ino != byFD.Ino {
-		return ""
-	}
-	return real
+	return path != "" && unix.Stat(path, &byPath) == nil && unix.Fstat(o.fd(), &byFD) == nil &&
+		byPath.Dev == byFD.Dev && byPath.Ino == byFD.Ino
 }
 
-// where names the folder the dealer opened, for messages: its resolved path
-// when known, otherwise the folder as typed.
-func (o *outDir) where() string {
-	if o.real != "" {
-		return o.real
+// resolvedPath returns a path that leads to the open folder right now, for
+// messages only: the dealer never uses it to reach the folder. It tries the
+// descriptor's own path on Linux, the path recorded at open and the folder as
+// typed, resolved again, and keeps one only if it leads to the same folder as
+// the descriptor. It returns "" when none does, so a message never points
+// somewhere else.
+func (o *outDir) resolvedPath() string {
+	candidates := []string{}
+	if proc, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", o.fd())); err == nil {
+		candidates = append(candidates, proc)
 	}
-	return o.path
+	candidates = append(candidates, o.real)
+	if real, err := filepath.EvalSymlinks(o.path); err == nil {
+		if abs, aerr := filepath.Abs(real); aerr == nil {
+			candidates = append(candidates, abs)
+		}
+	}
+	for _, c := range candidates {
+		if o.sameFolder(c) {
+			return c
+		}
+	}
+	return ""
+}
+
+// where names the open folder for messages: a path that leads to it now when
+// one can be found, and otherwise a plain description, never a path that may
+// lead elsewhere.
+func (o *outDir) where() string {
+	if p := o.resolvedPath(); p != "" {
+		return p
+	}
+	return "the folder the dealer opened (its path changed and could not be found again)"
 }
 
 // Close closes the open folder.
@@ -138,6 +152,7 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	sfd := -1
 	var written []string
 	published := false
+	stagingMine := true
 	defer func() {
 		if err != nil && !published {
 			// Remove the shares, then the staging directory, so a failed run
@@ -147,8 +162,10 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 					err = errors.Join(err, fmt.Errorf("removing %s: %w", name, uerr))
 				}
 			}
-			if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
-				err = errors.Join(err, fmt.Errorf("removing %s: %w", o.join(staging), rerr))
+			if stagingMine {
+				if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
+					err = errors.Join(err, fmt.Errorf("removing %s: %w", o.join(staging), rerr))
+				}
 			}
 		}
 		if sfd >= 0 {
@@ -182,20 +199,23 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 		return err
 	}
 	if err = unix.Fstatat(o.fd(), staging, &named, unix.AT_SYMLINK_NOFOLLOW); err != nil || named.Dev != mine.Dev || named.Ino != mine.Ino {
+		// The name is no longer this run's directory: remove the shares through
+		// the descriptor, but leave the name alone.
+		stagingMine = false
 		return fmt.Errorf("%s is no longer the staging directory this run filled; another process changed %s, so nothing was published", o.join(staging), o.where())
 	}
 	if err = renameDir(o.fd(), staging, o.base); err != nil {
 		return fmt.Errorf("publishing the ceremony to %s: %w", o.join(o.base), err)
 	}
-	// From here on nothing is removed: the set is published.
+	// From here on nothing is removed: the set is published. Sync the open
+	// folder first, so the entry is on disk whatever the confirmation finds,
+	// then confirm; report both problems if both happen.
 	published = true
-	if err = o.confirm(&mine); err != nil {
-		return err
+	var serr error
+	if e := o.dir.Sync(); e != nil {
+		serr = fmt.Errorf("the ceremony was published as %s in %s, but syncing that folder failed, so it may not survive a crash: %w", o.base, o.where(), e)
 	}
-	if err = o.dir.Sync(); err != nil {
-		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", o.out, o.where(), err)
-	}
-	return nil
+	return errors.Join(serr, o.confirm(&mine))
 }
 
 // confirm checks, after the rename, that the entry now named base in the open
