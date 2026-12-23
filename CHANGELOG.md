@@ -47,6 +47,17 @@ checks it.
   scanning results" rule waited forever. All four now analyze and upload on
   Dependabot pull requests ([#50](https://github.com/felicabrera/agora/pull/50)).
 
+### Fixed
+
+- `agorakit ceremony dealer` requires the parent of `--out` to exist and be
+  writable only by the operator, opens it
+  once and does every check, the staging, the publication and the sync inside
+  that open folder, so the system resolves symbolic links and `..` as for any
+  other command and a link changed mid-run cannot move the set. It reports
+  success only if `--out` leads to the folder it filled. Once the dealer
+  succeeds the set survives a crash, provided the parent was already on disk
+  ([#65](https://github.com/felicabrera/agora/pull/65)).
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
