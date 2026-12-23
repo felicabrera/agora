@@ -192,3 +192,40 @@ func fieldOf(t *testing.T, doc, name string) string {
 	rest := doc[i+len(key):]
 	return rest[:strings.Index(rest, `"`)]
 }
+
+// TestDealerRequiresAnExistingParent: the dealer does not create folders, so a
+// missing parent is refused before any key is dealt and nothing is created.
+func TestDealerRequiresAnExistingParent(t *testing.T) {
+	base := t.TempDir()
+	out := filepath.Join(base, "missing", "c")
+	if err := runCeremonyDealer([]string{"--out", out}); err == nil {
+		t.Fatal("dealer ran with a missing parent folder")
+	}
+	if _, err := os.Lstat(filepath.Join(base, "missing")); err == nil {
+		t.Error("a refused run created the parent folder")
+	}
+}
+
+// TestPublishSetResolvesASymlinkedParent: through a symbolic link, the set is
+// published in the real folder, the one that is synced.
+func TestPublishSetResolvesASymlinkedParent(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the dealer runs only on Linux and macOS")
+	}
+	base := t.TempDir()
+	realParent := filepath.Join(base, "real")
+	if err := os.Mkdir(realParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(realParent, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishSet(filepath.Join(link, "c"), map[string][]byte{"public.json": []byte("{}\n")}); err != nil {
+		t.Fatalf("publishSet: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(realParent, "c", "public.json")); err != nil {
+		t.Errorf("the set is not in the real folder: %v", err)
+	}
+	assertNoStaging(t, realParent)
+}

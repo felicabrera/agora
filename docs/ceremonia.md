@@ -42,7 +42,10 @@ $ agorakit ceremony verify --share ceremonia/authority-2.json --public ceremonia
   `t` de ellos son la clave de descifrado.
 - `public.json`: clave pública, compromisos y `Y_i`. No es secreto.
 
-`--out` no tiene que existir. El dealer escribe todo en un directorio temporal al lado
+`--out` no tiene que existir, pero su carpeta padre sí: el dealer no crea carpetas, porque una
+carpeta nueva solo queda grabada a disco si también se graban las de arriba, y así lo único que
+hay que sincronizar es la carpeta padre. Si el camino pasa por un enlace simbólico, el dealer
+publica y sincroniza en la carpeta real. El dealer escribe todo en un directorio temporal al lado
 (`.ceremony-staging-*`) y lo mueve a `--out` como último paso, con un renombrado que nunca
 reemplaza lo que ya exista. Si algo falla antes, borra el directorio temporal: una corrida que
 falla no deja una ceremonia a medias y dos corridas a la vez no mezclan archivos. Si el

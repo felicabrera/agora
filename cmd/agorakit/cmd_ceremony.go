@@ -51,7 +51,7 @@ func runCeremonyDealer(args []string) error {
 	fl := flag.NewFlagSet("ceremony dealer", flag.ExitOnError)
 	n := fl.Int("n", 5, "number of authorities")
 	t := fl.Int("t", 3, "authorities needed to decrypt")
-	out := fl.String("out", "", "directory to create for the files; it must not exist yet")
+	out := fl.String("out", "", "directory to create for the files; it must not exist yet, and its parent must")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -115,6 +115,10 @@ const stagingPrefix = ".ceremony-staging-"
 //     shares that were already handed out.
 //   - The name of --out starts with the staging prefix, which is reserved so
 //     that a published ceremony can never be mistaken for staging.
+//   - The parent of --out does not exist: the dealer does not create folders,
+//     because a folder it created would only be durable if every ancestor's
+//     entry were synced too. Requiring an existing parent keeps the durability
+//     promise to the one directory publishSet syncs.
 //   - A staging directory sits next to --out: it belongs to a run in progress
 //     or to one that was interrupted, and may hold every share of a dealing,
 //     so the operator has to check and destroy it knowingly before dealing
@@ -131,9 +135,12 @@ func dealerPreconditions(goos, out string) error {
 	if strings.HasPrefix(filepath.Base(filepath.Clean(out)), stagingPrefix) {
 		return fmt.Errorf("ceremony dealer: --out may not start with %q, which is reserved for the dealer's staging directories", stagingPrefix)
 	}
-	parent := filepath.Dir(filepath.Clean(out))
+	parent, err := resolveParent(out)
+	if err != nil {
+		return fmt.Errorf("ceremony dealer: %w", err)
+	}
 	entries, err := os.ReadDir(parent)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil {
 		return fmt.Errorf("ceremony dealer: %w", err)
 	}
 	for _, e := range entries {
@@ -142,6 +149,28 @@ func dealerPreconditions(goos, out string) error {
 		}
 	}
 	return nil
+}
+
+// resolveParent returns the real directory that out will be created in, with
+// every symbolic link resolved, so that the rename and the sync that makes it
+// durable act on the same directory. The parent has to exist already.
+func resolveParent(out string) (string, error) {
+	dir := filepath.Dir(filepath.Clean(out))
+	resolved, err := filepath.EvalSymlinks(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("the parent folder %s does not exist; create it first, the dealer does not create folders", dir)
+	}
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", dir)
+	}
+	return resolved, nil
 }
 
 // renameDir publishes the staging directory; tests replace it to make
@@ -157,10 +186,12 @@ var renameDir = renameNoReplace
 // are removed. A process killed mid-run cannot clean up; the leftover staging
 // directory is then reported by dealerPreconditions on the next run.
 func publishSet(out string, files map[string][]byte) (err error) {
-	parent := filepath.Dir(filepath.Clean(out))
-	if err = os.MkdirAll(parent, 0o700); err != nil {
+	parent, err := resolveParent(out)
+	if err != nil {
 		return err
 	}
+	// Publish under the resolved parent, the same directory synced below.
+	out = filepath.Join(parent, filepath.Base(filepath.Clean(out)))
 	staging, err := os.MkdirTemp(parent, stagingPrefix+"*")
 	if err != nil {
 		return err
