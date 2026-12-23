@@ -28,6 +28,12 @@ checks it.
   (share and commitments) plus the public key as one set that appears whole or
   not at all, and checks a share against the commitments ([#63](https://github.com/felicabrera/agora/pull/63)).
 
+### Fixed
+
+- `agorakit ceremony dealer` requires the parent of `--out` to exist and
+  publishes and syncs in its real folder, so a crash cannot lose a folder the
+  dealer created ([#65](https://github.com/felicabrera/agora/pull/65)).
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
