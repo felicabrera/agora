@@ -61,9 +61,11 @@ func runCeremonyDealer(args []string) error {
 	if *out == "" {
 		return errors.New("ceremony dealer: --out is required")
 	}
-	if err := dealerPreconditions(runtime.GOOS, *out); err != nil {
+	od, err := dealerPreconditions(runtime.GOOS, *out)
+	if err != nil {
 		return err
 	}
+	defer func() { _ = od.Close() }()
 
 	g := group.NewRistretto255()
 	res, err := ceremony.NewDealer().Run(context.Background(), ceremony.Params{Group: g, N: *n, T: *t, Rand: rand.Reader})
@@ -86,15 +88,14 @@ func runCeremonyDealer(args []string) error {
 		}
 		files[authorityFileName(s.Index)] = data
 	}
-	dest, err := publishSet(*out, files)
-	if err != nil {
+	if err := publishSet(od, files); err != nil {
 		return fmt.Errorf("ceremony dealer: %w", err)
 	}
 
 	fmt.Printf("group:      %s\n", g.Name())
 	fmt.Printf("threshold:  %d of %d\n", *t, *n)
 	fmt.Printf("public key: %s\n", hex.EncodeToString(res.Public.PublicKey.Bytes()))
-	fmt.Printf("wrote:      %s and %d authority files in %s\n", publicFileName, *n, dest)
+	fmt.Printf("wrote:      %s and %d authority files in %s\n", publicFileName, *n, *out)
 	fmt.Println()
 	fmt.Println("Each authority-<i>.json holds a SECRET share. Give each one to its holder")
 	fmt.Println("alone, then delete it from this machine: any t of them are the decryption key.")
@@ -124,51 +125,43 @@ const stagingPrefix = ".ceremony-staging-"
 //     or to one that was interrupted, and may hold every share of a dealing,
 //     so the operator has to check and destroy it knowingly before dealing
 //     again.
-func dealerPreconditions(goos, out string) error {
+//
+// It opens the parent of --out once and returns it: the checks, the staging
+// directory, the publication and the sync all act through that one open
+// folder, so a symbolic link retargeted after the checks cannot move the
+// publication somewhere that was not checked.
+func dealerPreconditions(goos, out string) (*outDir, error) {
 	if goos != "linux" && goos != "darwin" {
-		return fmt.Errorf("ceremony dealer: not supported on %s; run it on Linux or macOS, where the share files are private (mode 0600) and the set is published atomically", goos)
+		return nil, fmt.Errorf("ceremony dealer: not supported on %s; run it on Linux or macOS, where the share files are private (mode 0600) and the set is published atomically", goos)
 	}
-	parent, base, err := resolveOut(out)
+	dir, base, err := splitOut(out)
 	if err != nil {
-		return fmt.Errorf("ceremony dealer: %w", err)
+		return nil, fmt.Errorf("ceremony dealer: %w", err)
 	}
 	if strings.HasPrefix(base, stagingPrefix) {
-		return fmt.Errorf("ceremony dealer: --out may not start with %q, which is reserved for the dealer's staging directories", stagingPrefix)
+		return nil, fmt.Errorf("ceremony dealer: --out may not start with %q, which is reserved for the dealer's staging directories", stagingPrefix)
 	}
-	dest := filepath.Join(parent, base)
-	if _, lerr := os.Lstat(dest); lerr == nil {
-		return fmt.Errorf("ceremony dealer: %s already exists; refusing to overwrite or mix shares", dest)
-	} else if !errors.Is(lerr, fs.ErrNotExist) {
-		return fmt.Errorf("ceremony dealer: %w", lerr)
-	}
-	entries, err := os.ReadDir(parent)
+	od, err := openOut(dir, base)
 	if err != nil {
-		return fmt.Errorf("ceremony dealer: %w", err)
+		return nil, fmt.Errorf("ceremony dealer: %w", err)
 	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), stagingPrefix) {
-			return fmt.Errorf("ceremony dealer: %s belongs to another dealer run in progress or to an interrupted run, and may hold secret shares; make sure no run is active, then destroy it before dealing again", filepath.Join(parent, e.Name()))
-		}
+	if err := od.check(out); err != nil {
+		return nil, errors.Join(fmt.Errorf("ceremony dealer: %w", err), od.Close())
 	}
-	return nil
+	return od, nil
 }
 
-// resolveOut splits --out into the real directory the ceremony will be created
-// in and the name it will have there. The last component is split off as typed,
-// without lexical cleaning, and the rest is resolved with every symbolic link
-// followed in order, the way the operating system resolves the path. Cleaning
-// first would be wrong: for "link/../c" it gives "c", while the system goes
-// through link's target and then up from there. The dealer checks, publishes,
-// syncs and reports this one destination, so the rename and the sync that makes
-// it durable act on the same directory and the path it prints is where the set
-// really is. The parent has to exist already.
-func resolveOut(out string) (parent, base string, err error) {
+// splitOut splits --out into the folder that holds it and the name of the new
+// folder, as typed. It does not clean the path: the operating system resolves
+// the folder part when openOut opens it, so "link/../c" goes up from link's
+// target, as it would for any other command, and not from the folder that
+// holds link.
+func splitOut(out string) (dir, base string, err error) {
 	trimmed := strings.TrimRight(out, string(filepath.Separator))
 	if trimmed == "" {
 		return "", "", errors.New("--out cannot be the root folder")
 	}
-	dir := "."
-	base = trimmed
+	dir, base = ".", trimmed
 	if i := strings.LastIndexByte(trimmed, filepath.Separator); i >= 0 {
 		dir, base = trimmed[:i], trimmed[i+1:]
 		if dir == "" {
@@ -178,106 +171,7 @@ func resolveOut(out string) (parent, base string, err error) {
 	if base == "." || base == ".." {
 		return "", "", fmt.Errorf("--out must end with the name of the new folder, not %q", base)
 	}
-	resolved, err := filepath.EvalSymlinks(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", "", fmt.Errorf("the parent folder %s does not exist; create it first, the dealer does not create folders", dir)
-	}
-	if err != nil {
-		return "", "", err
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", "", err
-	}
-	if !info.IsDir() {
-		return "", "", fmt.Errorf("%s is not a folder", dir)
-	}
-	return resolved, base, nil
-}
-
-// renameDir publishes the staging directory; tests replace it to make
-// publication fail after every file was written.
-var renameDir = renameNoReplace
-
-// publishSet makes the ceremony appear as a whole or not at all. It writes every
-// file into a fresh staging directory next to out, which only this run owns,
-// and moves that directory to out as the last step with a rename that refuses
-// to replace anything (renameNoReplace): if out has appeared in the meantime,
-// even as an empty directory, publication fails instead of replacing it. If
-// anything fails before the rename, the staging directory and every share in it
-// are removed. A process killed mid-run cannot clean up; the leftover staging
-// directory is then reported by dealerPreconditions on the next run. It returns
-// the path where the set was published, which resolveOut derived from out.
-func publishSet(out string, files map[string][]byte) (dest string, err error) {
-	parent, base, err := resolveOut(out)
-	if err != nil {
-		return "", err
-	}
-	// Publish under the resolved parent, the same directory synced below.
-	dest = filepath.Join(parent, base)
-	staging, err := os.MkdirTemp(parent, stagingPrefix+"*")
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		if err != nil {
-			if rerr := os.RemoveAll(staging); rerr != nil {
-				err = errors.Join(err, fmt.Errorf("removing %s: %w", staging, rerr))
-			}
-		}
-	}()
-	for name, data := range files {
-		if err = writeNew(filepath.Join(staging, name), data); err != nil {
-			return "", err
-		}
-	}
-	// The files are synced; sync the directory entries too, so a crash after
-	// the rename cannot leave out with some files missing.
-	if err = syncDir(staging); err != nil {
-		return "", fmt.Errorf("syncing the staging directory: %w", err)
-	}
-	if err = renameDir(staging, dest); err != nil {
-		return "", fmt.Errorf("publishing the ceremony to %s: %w", dest, err)
-	}
-	if serr := syncDir(parent); serr != nil {
-		// out is already published and complete in memory; say so, so the
-		// operator does not assume nothing was written.
-		return dest, fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", dest, parent, serr)
-	}
-	return dest, nil
-}
-
-// syncDir flushes a directory's entries to disk.
-func syncDir(dir string) (err error) {
-	d, err := os.Open(dir) // #nosec G304 -- the dealer's own output or staging directory
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := d.Close(); err == nil {
-			err = cerr
-		}
-	}()
-	return d.Sync()
-}
-
-// writeNew creates path with mode 0600 and fails if it already exists: a rerun
-// must not silently replace shares that were already handed out.
-func writeNew(path string, data []byte) (err error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- operator-chosen output directory
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-	}()
-	if _, err = f.Write(data); err != nil {
-		return err
-	}
-	// Flush to disk before the set is published by the rename.
-	return f.Sync()
+	return dir, base, nil
 }
 
 // runCeremonyVerify checks an authority's share against its commitments and,

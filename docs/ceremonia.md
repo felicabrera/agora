@@ -43,21 +43,31 @@ $ agorakit ceremony verify --share ceremonia/authority-2.json --public ceremonia
 - `public.json`: clave pública, compromisos y `Y_i`. No es secreto.
 
 `--out` no tiene que existir, pero su carpeta padre sí: el dealer no crea carpetas, porque una
-carpeta nueva solo queda grabada a disco si también se graban las de arriba, y así lo único que
-hay que sincronizar es la carpeta padre. Si el camino pasa por un enlace simbólico, el dealer
-publica y sincroniza en la carpeta real, y resuelve el camino igual que el sistema operativo:
-separa el último nombre tal como se escribió y sigue los enlaces en orden, sin limpiar antes el
-texto, porque `enlace/../c` sube desde el destino del enlace y no desde la carpeta que lo
-contiene. Al terminar imprime ese camino real, que es donde quedó la ceremonia. El dealer escribe todo en un directorio temporal al lado
+carpeta nueva solo queda grabada a disco si también se graban las de arriba. El dealer abre la
+carpeta padre una sola vez, y es el sistema operativo el que resuelve el camino, con sus propias
+reglas para los enlaces simbólicos (incluidos los enlaces protegidos de Linux) y para `..`: así
+`enlace/../c` sube desde el destino del enlace, como en cualquier otro comando. Desde ese momento
+todo pasa dentro de esa carpeta abierta: la comprobación de que `--out` no exista y de que no
+haya restos de otra corrida, el directorio temporal, la publicación y la sincronización. Si
+alguien cambia un enlace del camino mientras el dealer corre, la ceremonia igual queda en la
+carpeta que se comprobó.
+
+El dealer escribe todo en un directorio temporal dentro de esa carpeta
 (`.ceremony-staging-*`) y lo mueve a `--out` como último paso, con un renombrado que nunca
 reemplaza lo que ya exista. Si algo falla antes, borra el directorio temporal: una corrida que
 falla no deja una ceremonia a medias y dos corridas a la vez no mezclan archivos. Si el
 proceso muere a mitad de camino no puede limpiar, y el directorio temporal puede tener todos
 los shares: la corrida siguiente se niega a repartir hasta que el operador compruebe que no hay
-otra corrida activa y lo destruya. Antes de publicar, el dealer sincroniza los archivos y el
-directorio, para que un corte de luz no deje `--out` con archivos faltantes. El prefijo
-`.ceremony-staging-` queda reservado y `--out` no puede empezar con él, así una ceremonia
-publicada nunca se confunde con un directorio temporal. El comando no imprime shares.
+otra corrida activa y lo destruya. El prefijo `.ceremony-staging-` queda reservado y `--out` no
+puede empezar con él, así una ceremonia publicada nunca se confunde con un directorio temporal.
+El comando no imprime shares.
+
+Antes de publicar, el dealer graba a disco los archivos y el directorio temporal, y después del
+renombrado graba la carpeta padre. Eso garantiza que, si el dealer terminó bien, un corte de luz
+no deja `--out` incompleto ni lo hace desaparecer, siempre que la carpeta padre ya estuviera
+grabada a disco antes de empezar. Si el operador acaba de crear la carpeta padre (o alguna de las
+de arriba), tiene que grabarla antes de correr el dealer, por ejemplo con `sync`; el dealer no
+puede hacerlo por él sin sincronizar carpetas que no son suyas.
 
 El dealer corre solo en Linux y macOS. En Windows, Go no convierte el modo 0600 en permisos
 privados, así que los archivos de las autoridades heredarían los permisos de la carpeta, y

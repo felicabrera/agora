@@ -30,10 +30,11 @@ checks it.
 
 ### Fixed
 
-- `agorakit ceremony dealer` requires the parent of `--out` to exist and
-  publishes and syncs in its real folder, so a crash cannot lose a folder the
-  dealer created. It resolves `--out` the way the system does, symbolic links
-  before `..`, and prints the folder where the set really is
+- `agorakit ceremony dealer` requires the parent of `--out` to exist, opens it
+  once and does every check, the staging, the publication and the sync inside
+  that open folder, so the system resolves symbolic links and `..` as for any
+  other command and a link changed mid-run cannot move the set. Once the dealer
+  succeeds the set survives a crash, provided the parent was already on disk
   ([#65](https://github.com/felicabrera/agora/pull/65)).
 
 ## [0.3.0] - 2026-12-21

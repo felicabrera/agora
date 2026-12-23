@@ -1,0 +1,187 @@
+//go:build linux || darwin
+
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+// outDir is the folder that will hold the ceremony, opened once, and the name
+// the ceremony gets in it. Every step works relative to this open folder, never
+// through the path again.
+type outDir struct {
+	dir  *os.File
+	path string // the folder as typed, for messages
+	base string
+}
+
+// openOut opens the folder that will hold the ceremony. The operating system
+// resolves dir, with its own rules for symbolic links (including Linux's
+// protected symlinks) and for "..", so the dealer publishes where any other
+// command would. The folder has to exist already: the dealer does not create
+// folders, because a folder it created would only be durable if every
+// ancestor's entry were synced too.
+func openOut(dir, base string) (*outDir, error) {
+	f, err := os.Open(dir) // #nosec G304 -- the operator's chosen output folder
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("the parent folder %s does not exist; create it first, the dealer does not create folders", dir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.IsDir() {
+		err = fmt.Errorf("%s is not a folder", dir)
+	}
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return &outDir{dir: f, path: dir, base: base}, nil
+}
+
+// Close closes the open folder.
+func (o *outDir) Close() error { return o.dir.Close() }
+
+func (o *outDir) fd() int { return int(o.dir.Fd()) }
+
+// check refuses an existing --out and a staging directory left next to it. It
+// reads the folder's entries, so it must run once, right after openOut.
+func (o *outDir) check(out string) error {
+	var st unix.Stat_t
+	switch err := unix.Fstatat(o.fd(), o.base, &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case err == nil:
+		return fmt.Errorf("%s already exists; refusing to overwrite or mix shares", out)
+	case !errors.Is(err, unix.ENOENT):
+		return err
+	}
+	entries, err := o.dir.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), stagingPrefix) {
+			return fmt.Errorf("%s belongs to another dealer run in progress or to an interrupted run, and may hold secret shares; make sure no run is active, then destroy it before dealing again", filepath.Join(o.path, e.Name()))
+		}
+	}
+	return nil
+}
+
+// renameDir publishes the staging directory; tests replace it to make
+// publication fail after every file was written.
+var renameDir = renameNoReplaceAt
+
+// publishSet makes the ceremony appear as a whole or not at all. It writes every
+// file into a fresh staging directory inside the open folder, which only this
+// run owns, and moves that directory to its final name as the last step with a
+// rename that refuses to replace anything (renameNoReplaceAt): if the name has
+// appeared in the meantime, even as an empty directory, publication fails
+// instead of replacing it. If anything fails before the rename, the staging
+// directory and every share in it are removed. A process killed mid-run cannot
+// clean up; the leftover staging directory is then reported by
+// dealerPreconditions on the next run.
+//
+// The files, the staging directory and the open folder are synced, so once it
+// returns the set survives a crash, provided the open folder itself was
+// already on disk; see docs/ceremonia.md.
+func publishSet(o *outDir, files map[string][]byte) (err error) {
+	staging, err := mkdirStaging(o.fd())
+	if err != nil {
+		return err
+	}
+	sfd := -1
+	var written []string
+	published := false
+	defer func() {
+		if err != nil && !published {
+			// Remove the shares, then the staging directory, so a failed run
+			// leaves nothing behind.
+			for _, name := range written {
+				if uerr := unix.Unlinkat(sfd, name, 0); uerr != nil {
+					err = errors.Join(err, fmt.Errorf("removing %s: %w", name, uerr))
+				}
+			}
+			if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
+				err = errors.Join(err, fmt.Errorf("removing %s: %w", filepath.Join(o.path, staging), rerr))
+			}
+		}
+		if sfd >= 0 {
+			if cerr := unix.Close(sfd); cerr != nil && err == nil {
+				err = cerr
+			}
+		}
+	}()
+	sfd, err = unix.Openat(o.fd(), staging, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		sfd = -1
+		return err
+	}
+	for name, data := range files {
+		if err = writeNewAt(sfd, name, data); err != nil {
+			return err
+		}
+		written = append(written, name)
+	}
+	// The files are synced; sync the directory entries too, so a crash after
+	// the rename cannot leave the ceremony with some files missing.
+	if err = unix.Fsync(sfd); err != nil {
+		return fmt.Errorf("syncing the staging directory: %w", err)
+	}
+	if err = renameDir(o.fd(), staging, o.base); err != nil {
+		return fmt.Errorf("publishing the ceremony to %s: %w", filepath.Join(o.path, o.base), err)
+	}
+	published = true
+	if err = o.dir.Sync(); err != nil {
+		// The ceremony is already published; say so, so the operator does not
+		// assume nothing was written. Nothing is removed after the rename.
+		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", filepath.Join(o.path, o.base), o.path, err)
+	}
+	return nil
+}
+
+// mkdirStaging creates a staging directory with a random name and mode 0700
+// inside dirfd and returns its name.
+func mkdirStaging(dirfd int) (string, error) {
+	for range 10 {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", err
+		}
+		name := stagingPrefix + hex.EncodeToString(b[:])
+		err := unix.Mkdirat(dirfd, name, 0o700)
+		if err == nil {
+			return name, nil
+		}
+		if !errors.Is(err, unix.EEXIST) {
+			return "", err
+		}
+	}
+	return "", errors.New("could not create a staging directory with a fresh name")
+}
+
+// writeNewAt creates name inside dirfd with mode 0600 and fails if it already
+// exists or is a symbolic link: a rerun must not silently replace shares that
+// were already handed out. The data is synced before it returns.
+func writeNewAt(dirfd int, name string, data []byte) (err error) {
+	fd, err := unix.Openat(dirfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	return f.Sync()
+}
