@@ -32,7 +32,9 @@ checks it.
 
 - `agorakit ceremony dealer` requires the parent of `--out` to exist and
   publishes and syncs in its real folder, so a crash cannot lose a folder the
-  dealer created ([#65](https://github.com/felicabrera/agora/pull/65)).
+  dealer created. It resolves `--out` the way the system does, symbolic links
+  before `..`, and prints the folder where the set really is
+  ([#65](https://github.com/felicabrera/agora/pull/65)).
 
 ## [0.3.0] - 2026-12-21
 

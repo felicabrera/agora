@@ -45,7 +45,10 @@ $ agorakit ceremony verify --share ceremonia/authority-2.json --public ceremonia
 `--out` no tiene que existir, pero su carpeta padre sí: el dealer no crea carpetas, porque una
 carpeta nueva solo queda grabada a disco si también se graban las de arriba, y así lo único que
 hay que sincronizar es la carpeta padre. Si el camino pasa por un enlace simbólico, el dealer
-publica y sincroniza en la carpeta real. El dealer escribe todo en un directorio temporal al lado
+publica y sincroniza en la carpeta real, y resuelve el camino igual que el sistema operativo:
+separa el último nombre tal como se escribió y sigue los enlaces en orden, sin limpiar antes el
+texto, porque `enlace/../c` sube desde el destino del enlace y no desde la carpeta que lo
+contiene. Al terminar imprime ese camino real, que es donde quedó la ceremonia. El dealer escribe todo en un directorio temporal al lado
 (`.ceremony-staging-*`) y lo mueve a `--out` como último paso, con un renombrado que nunca
 reemplaza lo que ya exista. Si algo falla antes, borra el directorio temporal: una corrida que
 falla no deja una ceremonia a medias y dos corridas a la vez no mezclan archivos. Si el
