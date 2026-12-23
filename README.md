@@ -17,37 +17,30 @@ proofs and threshold decryption, in Go.
 
 ## Estado actual
 
-Este repositorio está en la fase inicial de desarrollo. Lo que hay hoy:
+En desarrollo. El repositorio contiene:
 
-| Componente | Estado |
+| Componente | Qué hace |
 |---|---|
 | `crypto/group` | Grupo de orden primo (ristretto255, RFC 9496) detrás de una interfaz |
 | `crypto/elgamal` | ElGamal exponencial (aditivamente homomórfico) |
 | `crypto/zkp` | OR-proof `{0,1}` (CDS) + prueba 1-de-C (Chaum-Pedersen), Fiat-Shamir |
-| `crypto/threshold` | Shamir + descifrado por umbral con interpolación de Lagrange |
-| `cmd/agora-api` | Esqueleto del servidor: configuración, logging, `/v1/health`, apagado ordenado |
-| `cmd/agorakit` | CLI de operador: `version`, `keygen` |
-
-Pendiente, en orden de trabajo: papeleta y agregación (`crypto/ballot`, `crypto/tally`),
-padrón y tokens de un solo uso, integración con FARO, API de elección y panel de
-administración.
+| `crypto/threshold` | Shamir con compromisos de Feldman + descifrado por umbral verificado |
+| `crypto/ballot` | Papeleta cifrada y su serialización canónica |
+| `internal/election` | Manifiesto canónico, `election_id` y regla de publicación del resultado |
+| `internal/ceremony` | Ceremonia de claves con dealer y reparto verificado |
+| `cmd/agora-api` | Servidor: configuración, logging, `/v1/health`, apagado ordenado |
+| `cmd/agorakit` | CLI de operador: `version`, `keygen`, `ceremony` |
 
 ## Relación con ÁBACO
 
 El núcleo criptográfico de `crypto/` proviene de
-[ÁBACO](https://github.com/felicabrera/abaco), donde se escribió y se midió primero. ÁBACO
-se describe a sí mismo como *"benchmark suite for the ÁGORA verifiable-voting core"*, y
-hasta ahora medía una copia privada de ese núcleo porque el núcleo no existía como
-artefacto separado. Vive aquí, público para lectura y auditoría, para que:
-
-1. ÁBACO mida el código que realmente se ejecuta, no una copia;
-2. un tercero pueda verificar un escrutinio sin ejecutar el servidor de ÁGORA;
-3. exista una sola implementación de ElGamal en el proyecto y no dos.
+[ÁBACO](https://github.com/felicabrera/abaco), donde se escribió y se midió primero. Vive
+aquí, público para lectura y auditoría, para que un tercero pueda verificar un escrutinio
+sin ejecutar el servidor de ÁGORA y exista una sola implementación de ElGamal en la
+plataforma.
 
 El código es público para consulta y verificación, no para reutilización: no está
-licenciado para que terceros lo importen o distribuyan. El paso de ÁBACO a importar
-`github.com/felicabrera/agora/crypto` es trabajo posterior, en aquel repositorio, bajo
-autorización del mismo autor.
+licenciado para que terceros lo importen o distribuyan.
 
 ## Quickstart
 
@@ -105,8 +98,8 @@ Declararlos protege la honestidad del proyecto:
   por terceros ni endurecida contra ataques de canal lateral (timing, caché).
 - **El reparto de shares usa un dealer confiable.** El generador conoce `x` durante la
   ceremonia. La variante sin dealer (Pedersen, EUROCRYPT '91) es la mejora prevista.
-- **No hay todavía capa de protocolo.** Padrón, tokens, API de emisión y escrutinio están
-  pendientes; lo que existe es el núcleo y los esqueletos de servicio.
+- **La capa de protocolo está en desarrollo.** El padrón, los tokens, la API de emisión y
+  el escrutinio todavía no están disponibles.
 
 ## Estructura del repositorio
 
@@ -120,6 +113,7 @@ cmd/agora-api/       # servidor de la API de elección
 cmd/agorakit/        # CLI de operador
 internal/config/     # configuración por entorno
 internal/election/   # manifiesto canónico, election_id y regla de publicación del resultado
+internal/ceremony/   # ceremonia de claves
 internal/version/    # información de build estampada por el toolchain
 ```
 
@@ -134,12 +128,13 @@ $ make lint          # golangci-lint v2
 
 Versionado semántico. La versión vive en `internal/version/VERSION` y sube en cada
 promoción de `development` a `main`, junto con su entrada en
-[`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow
-`Release` crea el tag `vX.Y.Z` de esa versión sobre ese commit y el Release en GitHub con la sección
-de esa versión del CHANGELOG; si la versión no tiene sección, falla en vez de publicar
-un Release vacío. El `v0.1.0`, lo que había en producción al empezar a versionar, lo publica el mismo workflow en el primer push a `main`, antes de la versión de ese push, y una sola vez; si una publicación se interrumpe y queda el tag sin Release, el siguiente push la completa sobre ese tag. Si `VERSION` es igual a `BACKFILL_VERSION`, el workflow etiqueta `BACKFILL_COMMIT` y no el commit de ese push, así que ese tag no identifica el commit del push. Si una corrida se corta con el tag creado y sin Release, reintentar esa misma corrida la completa; al back-fill también lo completa el push siguiente, a la versión de `main` no. Si quedó un borrador, primero hay que publicarlo o borrarlo a mano, porque cualquier borrador con tag `vX.Y.Z` frena la corrida (salvo el del back-fill retirado). En agora el back-fill está retirado desde el 21/12/2026: GitHub no dejó que el token del workflow creara el tag `v0.1.0` sobre ese commit viejo (HTTP 403 al crear la referencia), así que los Release empiezan en `v0.2.0` y el `v0.1.0` queda solo en el CHANGELOG. Para retirar el back-fill se pone `BACKFILL_WITHDRAWN: "true"` en `release.yml` (`BACKFILL_VERSION` y `BACKFILL_COMMIT` siguen definidos); con el back-fill retirado, un `VERSION` igual a `BACKFILL_VERSION` es un error, porque esa versión quedó retirada. `development` no publica releases. `/health` devuelve la versión y el commit que corre, con el formato de [docs/health.md](docs/health.md). Mientras
-estemos en 0.x, una funcionalidad nueva sube el número del medio y un arreglo, el
-último; la 1.0.0 es la v1.0 Lite.
+[`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow `Release`
+crea el tag `vX.Y.Z` sobre ese commit y el Release en GitHub con la sección de esa versión
+del CHANGELOG; si la versión no tiene sección, falla en vez de publicar un Release vacío.
+Los Releases empiezan en `v0.2.0`; `v0.1.0` figura solo en el CHANGELOG. `development` no
+publica releases. `/health` devuelve la versión y el commit que corre, con el formato de
+[docs/health.md](docs/health.md). Mientras la versión sea 0.x, una funcionalidad nueva
+sube el número del medio y un arreglo, el último; la 1.0.0 es la v1.0 Lite.
 
 ## Seguridad
 

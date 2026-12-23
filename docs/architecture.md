@@ -5,9 +5,8 @@ próximas piezas se agreguen en el lugar correcto. No describe el protocolo comp
 está en el documento de tesis.
 
 Registra además el alcance del proyecto (planes Lite, Pro y Urna) y las nueve decisiones
-de arquitectura de la hoja de ruta. La aprobación de este documento por el equipo en
-`development` es la aprobación conjunta de la fase 0: a partir de ahí, un cambio de alcance
-o de una de esas decisiones se hace modificando este archivo en un PR con review.
+de arquitectura. Un cambio de alcance o de una de esas decisiones se hace modificando este
+archivo en un pull request con revisión.
 
 ## Planes y alcance
 
@@ -18,9 +17,9 @@ los tres planes se enchufen sin rehacerla.
 
 | Plan | Qué es | Qué suma | Release |
 |---|---|---|---|
-| **Lite** | Elección remota desde el dispositivo del votante | Tokens de un solo uso, ceremonia de claves con dealer (n=5, t=3), FARO Público o Restringido | v1.0 (21/03/2027) |
-| **Pro** | Lite para instituciones | Credenciales institucionales, modo Diferido de FARO, generación de claves sin dealer (DKG de Pedersen) | v1.1 (02/05/2027) |
-| **Urna** | Votación presencial | Urna como cliente *plug and play* de los servidores: se registra, descarga la elección, vota sin red durante la jornada y al cierre entrega su lote firmado | v1.2 (13/06/2027) |
+| **Lite** | Elección remota desde el dispositivo del votante | Tokens de un solo uso, ceremonia de claves con dealer (n=5, t=3), FARO Público o Restringido | v1.0 |
+| **Pro** | Lite para instituciones | Credenciales institucionales, modo Diferido de FARO, generación de claves sin dealer (DKG de Pedersen) | v1.1 |
+| **Urna** | Votación presencial | Urna como cliente *plug and play* de los servidores: se registra, descarga la elección, vota sin red durante la jornada y al cierre entrega su lote firmado | v1.2 |
 
 Lite se construye primero; Pro y Urna son segundas implementaciones de interfaces que ya
 existen en Lite, no ramas aparte del código.
@@ -28,7 +27,7 @@ existen en Lite, no ramas aparte del código.
 La urna (Go + Fyne en modo quiosco) se desarrolla y se prueba en cualquier Linux o
 máquina virtual, con TPM simulado (swtpm) y periféricos simulados. La puesta en marcha
 del hardware real (mini PC, imagen base endurecida, UKI, dm-verity, LUKS2 con TPM y PIN,
-RAUC) queda fuera de los sprints de desarrollo y se hace cuando el sistema esté completo.
+RAUC) se hace con el sistema completo.
 
 ## Los repositorios
 
@@ -37,8 +36,8 @@ RAUC) queda fuera de los sprints de desarrollo y se hace cuando el sistema esté
 | **ÁGORA** (este) | El sistema de votación: cifra, prueba, agrega y descifra. Incluye la API, la CLI de operador, la aplicación de la urna y la web | Go + web |
 | **[FARO](https://github.com/felicabrera/faro)** | Log público append-only sobre Tessera, `faro-verify` y explorador | Go + Next.js |
 
-ÁBACO, el benchmark del costo criptográfico, quedó fuera del alcance del proyecto el
-25/11/2026. Ningún repositorio de la plataforma depende de él.
+Ningún repositorio de la plataforma depende de
+[ÁBACO](https://github.com/felicabrera/abaco), el benchmark del costo criptográfico.
 
 La dirección de las dependencias es deliberada y no debe invertirse:
 
@@ -53,8 +52,7 @@ permite que FARO sea auditado por separado.
 
 ## Decisiones de arquitectura
 
-Las nueve decisiones que hacen que Lite, Pro y Urna sean una sola plataforma. Están
-aprobadas en la fase 0 y valen desde la fase 1.
+Las nueve decisiones que hacen que Lite, Pro y Urna sean una sola plataforma.
 
 ### 1. Una sola papeleta
 
@@ -132,7 +130,7 @@ sin red (Urna) implementan la misma interfaz de elegibilidad y consumo único. E
 del sistema pregunta "¿puede votar?" y "marcar como consumida", sin saber cuál de las
 tres hay detrás.
 
-**Identidad digital nacional (prevista, 10/12/2026).** Para clientes de Uruguay se suma
+**Identidad digital nacional (prevista).** Para clientes de Uruguay se suma
 una cuarta implementación: el votante remoto se identifica con ID Uruguay (cédula con
 lector o por proximidad, Identidad Digital Abitab o TuID) y la banca se habilita si los
 datos que devuelve ID Uruguay (documento y nombre) coinciden con una persona habilitada en
@@ -143,14 +141,13 @@ defecto del canal remoto, la verificación con proveedor de la decisión 8. Regl
   el manifiesto, según el país de la organización. Nunca se eligen por la ubicación del
   votante: alguien que está en otro país vota con los métodos de la elección.
 - Declararlos exige campos nuevos y por lo tanto una nueva versión del manifiesto.
-- Respuesta de Agesic (tickets 421459 y 421524): da acceso al ambiente de testing, con
-  su documentación y cédulas de identidad espécimen para probar la autenticación con
-  certificado, pero hoy no está autorizada a dar altas en producción a privados. Por eso
+- Agesic da acceso al ambiente de testing, con su documentación y cédulas de identidad
+  espécimen para probar la autenticación con certificado, pero hoy no está autorizada a dar
+  altas en producción a privados. Por eso
   ID Uruguay queda solo para pruebas y no se ofrece a clientes hasta que exista un camino
   para producción. Para las pruebas se propone OpenID Connect (pendiente de confirmar).
 - Quedan abiertos el camino a producción, el nivel mínimo por defecto (intermedio o
-  avanzado) y qué métodos de otros países se aceptan; Agesic todavía no respondió esos dos
-  últimos puntos.
+  avanzado) y qué métodos de otros países se aceptan.
 
 **Consumo por banca.** Lo que se consume no es el votante sino la banca. Cada banca tiene
 en el padrón un titular y uno o más suplentes, y se consume una sola vez, vote el titular
@@ -432,12 +429,10 @@ el padrón por banca de la mesa, firmados con su clave y cifrados para las urnas
 declaradas en el manifiesto. Si la urna anterior no puede hacer esa exportación, no hay
 reemplazo: la mesa sigue con la contingencia del reglamento y los discos de esa urna
 quedan en custodia. El medio de traspaso es una excepción al bloqueo de almacenamiento USB
-de la Tabla 1 del documento de la urna y debe aprobarse en el documento de requerimientos
-air-gapped. Queda abierto si los votos de una urna que no pudo exportar se recuperan
-después: depende de si su disco tiene una clave de recuperación además del TPM, y lo
-decide el equipo con Stefano.
+de la Tabla 1 del documento de la urna. Queda abierto si los votos de una urna que no pudo exportar se recuperan
+después: depende de si su disco tiene una clave de recuperación además del TPM.
 
-**Papeles de la urna (22/12/2026).** La urna imprime dos papeles que solo comparten el
+**Papeles de la urna.** La urna imprime dos papeles que solo comparten el
 nombre de la elección (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción
 elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventana de la
 impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
@@ -463,7 +458,7 @@ cuentan y se cierran en un sobre firmado por la mesa que solo se abre por orden 
 comisión electoral o en una auditoría. El acta anota rechazos, anulaciones por plazo y
 recuperaciones sin identificar al votante. Con la reimpresión solo para papeles
 incompletos, los papeles anulados que muestran la opción elegida quedan reducidos a los
-del plazo y a impresiones cortadas a medias; ese riesgo residual queda aceptado y escrito. La
+del plazo y a impresiones cortadas a medias; ese es un riesgo residual conocido. La
 urna solo reimprime el papel de control después de imprimir «ANULADO» sobre el anterior, y
 la reimpresión no lleva marca, para que nunca haya dos papeles válidos del mismo voto ni
 una marca que el papel del cajón comparta con el comprobante. Después de la confirmación, una segunda impresora del mismo modelo entrega el
@@ -517,11 +512,9 @@ Web eID para Windows, macOS y Linux.
 La interfaz cumple WCAG 2.2 nivel AA y se prueba con socios reales antes de cada elección
 piloto.
 
-Motivo: en la validación con sindicatos (FUECYS) la barrera principal no es la seguridad
-sino la facilidad de uso. ID Uruguay no da altas en producción a privados (decisión 3), y
-un enlace con código solo prueba el acceso a un teléfono o a un correo. El detalle está en
-el documento "Autenticación del votante en ÁGORA (diseño)" y en la sección 4.14 de la
-Segunda Entrega de Ingeniería.
+Motivo: en la validación con sindicatos la barrera principal no es la seguridad sino la
+facilidad de uso. ID Uruguay no da altas en producción a privados (decisión 3), y
+un enlace con código solo prueba el acceso a un teléfono o a un correo.
 
 ### 9. Métricas de participación
 
@@ -690,22 +683,19 @@ proyecto:
 
 ## Dependencias
 
-En `development` hay **una sola dependencia directa**: `github.com/gtank/ristretto255`.
-Eso es intencional. La superficie de dependencias de un sistema de votación forma parte de
-su modelo de amenazas, y cada módulo agregado es código que hay que confiar o auditar.
-Antes de agregar uno, la pregunta es si la biblioteca estándar alcanza.
+La superficie de dependencias de un sistema de votación forma parte de su modelo de
+amenazas: cada módulo agregado es código que hay que confiar o auditar. Antes de agregar
+uno, la pregunta es si la biblioteca estándar alcanza. Las dependencias directas son:
 
-Hay dos más planificadas, que todavía no están en `development`: entran con el PR #33
-(manifiesto de elección v2), que agrega el paquete `internal/election`. Se usan solo en ese
-paquete y fuera de `crypto/`:
-
-- `golang.org/x/text` (`unicode/norm`), para rechazar textos del manifiesto que no estén
-  en NFC, como exige la sección 3.1 de la Especificación Criptográfica. La biblioteca
-  estándar de Go no trae normalización Unicode.
-- `filippo.io/edwards25519`, para validar que cada clave Ed25519 del manifiesto sea un
-  punto válido, con codificación canónica y que no sea de orden pequeño. Ya era
-  dependencia indirecta de `github.com/gtank/ristretto255`, así que no suma código nuevo
-  que confiar: solo pasa a ser directa.
+- `github.com/gtank/ristretto255`, el grupo de `crypto/group`.
+- `golang.org/x/text` (`unicode/norm`), en `internal/election`, para rechazar textos del
+  manifiesto que no estén en NFC, como exige la sección 3.1 de la Especificación
+  Criptográfica. La biblioteca estándar de Go no trae normalización Unicode.
+- `filippo.io/edwards25519`, en `internal/election`, para validar que cada clave Ed25519
+  del manifiesto sea un punto válido, con codificación canónica y que no sea de orden
+  pequeño. Ya era dependencia de `github.com/gtank/ristretto255`, así que no suma código
+  nuevo que confiar.
+- `golang.org/x/sys`, en `cmd/agorakit`, para escribir los archivos de la ceremonia.
 
 Las dependencias que se prevén se aíslan donde se usan, para que el núcleo criptográfico
 siga siendo verificable por sí solo:
@@ -714,112 +704,3 @@ siga siendo verificable por sí solo:
   `internal/faro`.
 - El driver de PostgreSQL, detrás de `internal/storage`.
 - Fyne y las bibliotecas de TPM y periféricos, solo en `cmd/agora-urna` y sus paquetes.
-
-## Qué falta
-
-Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
-
-**Fase 1. Papeleta y cómputo** (07/12 al 20/12)
-
-1. Papeleta como unidad: codificar una selección, cifrarla, probarla con el `election_id`
-   dentro del desafío Fiat-Shamir, verificarla y serializarla de forma canónica, con
-   vectores de prueba (`crypto/ballot`). La serialización define la entrada del log, así
-   que es consenso.
-2. Agregación homomórfica en streaming y lectura del conteo por baby-step/giant-step
-   (`crypto/tally`).
-3. Prueba de Chaum-Pedersen para cada descifrado parcial, verificada antes de combinar
-   (`crypto/threshold`).
-4. CI que verifica que `crypto/` compila a WebAssembly y para la urna, y que no hace E/S
-   (`.github/workflows`).
-
-**Fase 2. Elección, habilitación y claves** (21/12 al 10/01)
-
-1. Manifiesto canónico con canales, mesas y urnas, sesiones por canal y mesa, recorridos
-   itinerantes, padrón por banca, indicador de simulacro, congelamiento y `election_id`
-   (`internal/election`).
-2. Interfaz de habilitación e implementación Lite: token con emisión, reemisión y consumo
-   único (`internal/eligibility`, `internal/token`).
-3. Interfaz de ceremonia e implementación Lite: dealer con reparto verificado
-   (`internal/ceremony`, expuesta en `cmd/agorakit`).
-4. Padrón, tokens y outbox en PostgreSQL (`internal/storage`).
-
-**Fase 3. Emisión y registro** (11/01 al 31/01)
-
-1. Canal remoto: aceptación atómica + outbox (`internal/httpapi`).
-2. Consumo por banca, con registro auditable del reemplazo de titular por suplente
-   (`internal/eligibility`, `internal/storage`).
-3. Ingreso de lotes de urna: verificación de firma, cadena de hashes y diarios espejo, con
-   lotes de prueba generados por software (`internal/httpapi`, `internal/batch`).
-4. Cliente de FARO con verificación de checkpoints e inclusión, y acuse pendiente
-   (`internal/faro`).
-5. Registro de las métricas de participación agregadas en el servidor (mesa, sesión, canal
-   y franja de una hora), con supresión de celdas y de complementos menores a 5 y de
-   cambios menores a 5 entre cortes, sin vínculo con la papeleta (`internal/httpapi`, `internal/storage`).
-6. Pruebas de concurrencia de C-01 a C-13 con `go test -race` y pruebas de estrés contra
-   PostgreSQL real (sección "Concurrencia y condiciones de carrera", en el paquete de
-   cada fila).
-
-**Fase 4. Cierre, escrutinio y auditoría** (01/02 al 14/02)
-
-1. Cierre coordinado, conciliación entre aceptados y publicados, parciales por umbral con
-   pruebas y publicación de la evidencia (`internal/election`, `cmd/agorakit`).
-
-**Fase 5. Web de administración y de votantes** (15/02 al 07/03)
-
-1. Panel de administración y cliente del votante con cifrado local en WebAssembly
-   (`web/`, cargando `crypto/` compilado a wasm).
-2. Acceso por el enlace público con número de cédula y verificación con el proveedor,
-   respaldo con enlace y código apagado por defecto, simulacro y pruebas de
-   accesibilidad WCAG 2.2 AA (`web/`, `internal/httpapi`).
-3. Panel de participación en vivo del canal remoto en la web de administración, y
-   recordatorios de "todavía no votaste" por correo o SMS a los contactos que la
-   organización cargó en el padrón (`web/`, `internal/httpapi`).
-4. Inicio de sesión de los roles críticos con cédula, lector y PIN, y la misma
-   verificación en cada acción crítica, con el componente nativo sobre Web eID
-   (`web/`, `internal/httpapi`).
-
-**Fase 6. Endurecimiento y release v1.0 (Lite)** (08/03 al 21/03)
-
-1. Test E2E en CI, revisión de seguridad, piloto con una organización real, promoción a
-   `main` y tag `v1.0.0`.
-2. La ingesta de lotes verifica las sesiones declaradas; urna itinerante con recorrido
-   (`internal/batch`, `internal/election`).
-
-**Fase 7. Pro (v1.1)** (29/03 al 02/05)
-
-1. DKG de Pedersen como segunda implementación de la ceremonia (`internal/ceremony`,
-   apoyado en `crypto/threshold`).
-2. Credenciales institucionales como segunda implementación de la habilitación
-   (`internal/eligibility`).
-3. Uso del modo Diferido de FARO.
-
-**Fase 8. Urna (v1.2)** (03/05 al 13/06)
-
-1. Alta y provisión de la urna contra el servidor: registro de la urna y su clave de
-   firma, y descarga del manifiesto y de la clave pública (`internal/httpapi`).
-2. Aplicación de la urna (Go + Fyne): papeleta con el mismo `crypto/`, diario encadenado
-   en dos discos, habilitación con tarjeta, papel de control (VVPAT) y comprobante del
-   votante, y firma y entrega del lote con TLS mutuo. TPM, lector e impresoras simulados
-   (`cmd/agora-urna`).
-3. Mesas, urnas y seguimiento de lotes recibidos en el panel de administración (`web/`).
-4. Elección mixta (remota + presencial) de punta a punta en agora-test.
-5. Métricas de participación de las mesas de urna, que aparecen al cierre con su lote
-   (`internal/batch`, `web/`).
-6. Urnas de reserva: provisión sin padrón, medio de traspaso, carga de la cadena de
-   diarios, reglas de ingesta (espera, copia, cadena, doble uso de una reserva y original
-   que llega después del cierre) y flujo de la comisión electoral (`cmd/agora-urna`,
-   `internal/batch`, `internal/election`).
-7. Medición del reloj en la provisión y en la entrega, ventana de 14 días para
-   aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión,
-   conciliación de los dos diarios al reiniciar tras un corte de energía, y
-   pruebas de C-14 a C-17, de la deriva del reloj con su cota de error, de la corrección
-   de la hora en las decisiones de la jornada, del rechazo y la reimpresión del papel de
-   control y del comprobante, y de un segundo corte durante la recuperación
-   (`cmd/agora-urna`, `internal/httpapi`, `internal/batch`).
-
-Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
-puede ajustarlos si lo justifica, actualizando este documento.
-
-El trabajo de FARO de cada fase (`faro-verify`, autenticación de escritura, modo
-Restringido, testigos, modo Diferido, verificación en el navegador) se sigue en su propio
-repositorio.
