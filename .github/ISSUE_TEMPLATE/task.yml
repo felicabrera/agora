@@ -13,17 +13,6 @@ body:
         - Infra
     validations:
       required: true
-  - type: dropdown
-    id: asignado
-    attributes:
-      label: Responsable sugerido
-      options:
-        - Felipe
-        - Lucía
-        - Stefano
-        - Sin asignar todavía
-    validations:
-      required: false
   - type: textarea
     id: descripcion
     attributes:
