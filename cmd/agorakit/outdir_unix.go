@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,9 +165,13 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 					err = errors.Join(err, fmt.Errorf("removing %s: %w", name, uerr))
 				}
 			}
-			if sfd >= 0 && sameEntry(o.fd(), staging, &owned) {
-				if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
-					err = errors.Join(err, fmt.Errorf("removing %s: %w", o.join(staging), rerr))
+			if sfd >= 0 {
+				if same, serr := sameEntry(o.fd(), staging, &owned); same {
+					if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
+						err = errors.Join(err, fmt.Errorf("removing %s: %w; destroy it before dealing again", o.join(staging), rerr))
+					}
+				} else if serr != nil {
+					err = errors.Join(err, fmt.Errorf("could not check %s, so it was left in place: %w; destroy it before dealing again", o.join(staging), serr))
 				}
 			}
 		}
@@ -178,9 +183,14 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 			}
 		}
 	}()
-	sfd, err = unix.Openat(o.fd(), staging, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
+	if sfd, err = openStaging(o.fd(), staging); err != nil {
 		sfd = -1
+		// Nothing was written. The name may be this run's empty directory or,
+		// if another process replaced it, someone else's; an empty-directory
+		// removal cannot delete anything with content in it.
+		if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil && !errors.Is(rerr, unix.ENOENT) {
+			err = errors.Join(err, fmt.Errorf("%s was left in place (%w); destroy it before dealing again", o.join(staging), rerr))
+		}
 		return err
 	}
 	if err = unix.Fstat(sfd, &owned); err != nil {
@@ -199,8 +209,8 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	}
 	// Rename only the staging directory this run filled: the rename works by
 	// name, so check first that the name still denotes it.
-	if !sameEntry(o.fd(), staging, &owned) {
-		return fmt.Errorf("%s is no longer the staging directory this run filled; another process changed %s, so nothing was published and the shares this run wrote were removed", o.join(staging), o.where())
+	if same, serr := sameEntry(o.fd(), staging, &owned); !same {
+		return errors.Join(fmt.Errorf("%s is no longer the staging directory this run filled (another process changed %s), so nothing was published; the shares this run wrote are being removed, and any failure to remove them is reported with this error", o.join(staging), o.where()), serr)
 	}
 	if err = renameDir(o.fd(), staging, o.base); err != nil {
 		return fmt.Errorf("publishing the ceremony to %s: %w", o.join(o.base), err)
@@ -208,26 +218,79 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	// If the name was swapped in the instant before the rename, what got
 	// published is not this run's directory: treat the run as failed, so the
 	// shares are removed through the descriptor and the foreign name is left
-	// alone.
-	if !sameEntry(o.fd(), o.base, &owned) {
-		return fmt.Errorf("after the rename, %s in %s is not the folder this run filled; another process changed that folder, so do not use it. The shares this run wrote were removed; its empty staging folder may remain wherever that process moved it", o.base, o.where())
+	// alone. If the check itself fails, the set may well be published, so it
+	// is kept and the operator is told that its state is unresolved.
+	same, serr := sameEntry(o.fd(), o.base, &owned)
+	if serr != nil {
+		published = true
+		return fmt.Errorf("the ceremony was renamed to %s in %s, but checking it afterwards failed (%w), so it was kept and not synced; check that folder by hand before using or destroying it", o.base, o.where(), serr)
+	}
+	if !same {
+		return fmt.Errorf("after the rename, %s in %s is not the folder this run filled; another process changed that folder, so do not use it. The shares this run wrote are being removed, and any failure to remove them is reported with this error; its empty staging folder may remain wherever that process moved it", o.base, o.where())
 	}
 	// From here on nothing is removed: the set is published. Sync the open
 	// folder first, so the entry is on disk whatever the last check finds;
 	// report both problems if both happen.
 	published = true
-	var serr error
+	var syncErr error
 	if e := o.dir.Sync(); e != nil {
-		serr = fmt.Errorf("the ceremony was published as %s in %s, but syncing that folder failed, so it may not survive a crash: %w", o.base, o.where(), e)
+		syncErr = fmt.Errorf("the ceremony was published as %s in %s, but syncing that folder failed, so it may not survive a crash: %w", o.base, o.where(), e)
 	}
-	return errors.Join(serr, o.confirmTyped(&owned))
+	return errors.Join(syncErr, o.confirmTyped(&owned))
+}
+
+// openStaging opens the staging directory that mkdirStaging just created and
+// checks that it is really this run's: a directory owned by this user, with no
+// access for anyone else, and empty. Between the creation and the opening,
+// another user with write access to the parent could have put a directory of
+// their own under that name; the shares must never be written into it.
+func openStaging(dirfd int, name string) (int, error) {
+	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, err
+	}
+	var st unix.Stat_t
+	err = unix.Fstat(fd, &st)
+	if err == nil && (int(st.Uid) != os.Geteuid() || st.Mode&0o077 != 0) {
+		err = fmt.Errorf("the staging directory %s is not private to this user; another user may have replaced it", name)
+	}
+	if err == nil {
+		// Read the entries through a duplicate, so this descriptor's offset
+		// stays untouched.
+		var dup int
+		if dup, err = unix.Dup(fd); err == nil {
+			d := os.NewFile(uintptr(dup), name)
+			entries, rerr := d.ReadDir(1)
+			cerr := d.Close()
+			switch {
+			case rerr != nil && !errors.Is(rerr, io.EOF):
+				err = rerr
+			case len(entries) > 0:
+				err = fmt.Errorf("the staging directory %s is not empty; another process may have replaced it", name)
+			default:
+				err = cerr
+			}
+		}
+	}
+	if err != nil {
+		_ = unix.Close(fd)
+		return -1, err
+	}
+	return fd, nil
 }
 
 // sameEntry reports whether name in the folder dirfd is the directory whose
-// identity is want.
-func sameEntry(dirfd int, name string, want *unix.Stat_t) bool {
+// identity is want. A failure to look name up is returned as an error, apart
+// from a name that no longer exists, which is simply not the same.
+func sameEntry(dirfd int, name string, want *unix.Stat_t) (bool, error) {
 	var got unix.Stat_t
-	return unix.Fstatat(dirfd, name, &got, unix.AT_SYMLINK_NOFOLLOW) == nil && got.Dev == want.Dev && got.Ino == want.Ino
+	switch err := unix.Fstatat(dirfd, name, &got, unix.AT_SYMLINK_NOFOLLOW); {
+	case errors.Is(err, unix.ENOENT):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return got.Dev == want.Dev && got.Ino == want.Ino, nil
 }
 
 // confirmTyped checks that --out as typed leads to the published directory. A

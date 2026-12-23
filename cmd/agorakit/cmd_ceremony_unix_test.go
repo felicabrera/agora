@@ -253,3 +253,43 @@ func TestPublishSetRejectsASwappedResult(t *testing.T) {
 	}
 	assertNoStaging(t, parent)
 }
+
+// TestOpenStagingRefusesADirectoryThatIsNotPrivateAndEmpty: shares are never
+// written into a staging directory that others can reach or that already
+// holds something, as one another user put in its place would.
+func TestOpenStagingRefusesADirectoryThatIsNotPrivateAndEmpty(t *testing.T) {
+	parent := t.TempDir()
+	fd, err := unix.Open(parent, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(fd) })
+	open := filepath.Join(parent, "open")
+	if err := os.Mkdir(open, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(parent, "full")
+	if err := os.Mkdir(full, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(full, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"open", "full"} {
+		if sfd, err := openStaging(fd, name); err == nil {
+			_ = unix.Close(sfd)
+			t.Errorf("openStaging accepted %s", name)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(parent, "mine"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sfd, err := openStaging(fd, "mine")
+	if err != nil {
+		t.Fatalf("openStaging refused a private empty directory: %v", err)
+	}
+	_ = unix.Close(sfd)
+}
