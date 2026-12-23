@@ -25,7 +25,7 @@ Este repositorio está en la fase inicial de desarrollo. Lo que hay hoy:
 | `crypto/elgamal` | ElGamal exponencial (aditivamente homomórfico) |
 | `crypto/zkp` | OR-proof `{0,1}` (CDS) + prueba 1-de-C (Chaum-Pedersen), Fiat-Shamir |
 | `crypto/threshold` | Shamir + descifrado por umbral con interpolación de Lagrange |
-| `cmd/agora-api` | Esqueleto del servidor: configuración, logging, `/health`, apagado ordenado |
+| `cmd/agora-api` | Esqueleto del servidor: configuración, logging, `/v1/health`, apagado ordenado |
 | `cmd/agorakit` | CLI de operador: `version`, `keygen` |
 
 Pendiente, en orden de trabajo: papeleta y agregación (`crypto/ballot`, `crypto/tally`),
@@ -62,8 +62,8 @@ $ ./bin/agorakit keygen --authorities 5 --threshold 3
 
 # Levanta el esqueleto de la API:
 $ ./bin/agora-api
-$ curl localhost:8080/health
-{"status":"ok","version":"0.1.0","commit":"f17636e7d747"}
+$ curl localhost:8080/v1/health
+{"status":"ok","component":"backend","version":"0.2.0","commit":"6b88feba2370"}
 ```
 
 `make help` lista el resto de los targets.
@@ -115,9 +115,11 @@ crypto/group/        # interfaz del grupo + backend ristretto255
 crypto/elgamal/      # ElGamal exponencial
 crypto/zkp/          # OR-proof {0,1} + prueba 1-de-C
 crypto/threshold/    # Shamir + descifrado por umbral
+crypto/ballot/       # papeleta cifrada con sus pruebas y serialización canónica
 cmd/agora-api/       # servidor de la API de elección
 cmd/agorakit/        # CLI de operador
 internal/config/     # configuración por entorno
+internal/election/   # manifiesto canónico, election_id y regla de publicación del resultado
 internal/version/    # información de build estampada por el toolchain
 ```
 
@@ -135,7 +137,7 @@ promoción de `development` a `main`, junto con su entrada en
 [`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow
 `Release` crea el tag `vX.Y.Z` de esa versión sobre ese commit y el Release en GitHub con la sección
 de esa versión del CHANGELOG; si la versión no tiene sección, falla en vez de publicar
-un Release vacío. El `v0.1.0`, lo que había en producción al empezar a versionar, lo publica el mismo workflow en el primer push a `main`, antes de la versión de ese push, y una sola vez; si una publicación se interrumpe y queda el tag sin Release, el siguiente push la completa sobre ese tag. Si `VERSION` es igual a `BACKFILL_VERSION`, el workflow etiqueta `BACKFILL_COMMIT` y no el commit de ese push, así que ese tag no identifica el commit del push. Si una corrida se corta con el tag creado y sin Release, reintentar esa misma corrida la completa; al back-fill también lo completa el push siguiente, a la versión de `main` no. Si quedó un borrador, primero hay que publicarlo o borrarlo a mano, porque cualquier borrador con tag `vX.Y.Z` frena la corrida (salvo el del back-fill retirado). En agora el back-fill está retirado desde el 21/12/2026: GitHub no dejó que el token del workflow creara el tag `v0.1.0` sobre ese commit viejo (HTTP 403 al crear la referencia), así que los Release empiezan en `v0.2.0` y el `v0.1.0` queda solo en el CHANGELOG. Para retirar el back-fill se pone `BACKFILL_WITHDRAWN: "true"` en `release.yml` (`BACKFILL_VERSION` y `BACKFILL_COMMIT` siguen definidos); con el back-fill retirado, un `VERSION` igual a `BACKFILL_VERSION` es un error, porque esa versión quedó retirada. `development` no publica releases. `/health` devuelve la versión y el commit que corre. Mientras
+un Release vacío. El `v0.1.0`, lo que había en producción al empezar a versionar, lo publica el mismo workflow en el primer push a `main`, antes de la versión de ese push, y una sola vez; si una publicación se interrumpe y queda el tag sin Release, el siguiente push la completa sobre ese tag. Si `VERSION` es igual a `BACKFILL_VERSION`, el workflow etiqueta `BACKFILL_COMMIT` y no el commit de ese push, así que ese tag no identifica el commit del push. Si una corrida se corta con el tag creado y sin Release, reintentar esa misma corrida la completa; al back-fill también lo completa el push siguiente, a la versión de `main` no. Si quedó un borrador, primero hay que publicarlo o borrarlo a mano, porque cualquier borrador con tag `vX.Y.Z` frena la corrida (salvo el del back-fill retirado). En agora el back-fill está retirado desde el 21/12/2026: GitHub no dejó que el token del workflow creara el tag `v0.1.0` sobre ese commit viejo (HTTP 403 al crear la referencia), así que los Release empiezan en `v0.2.0` y el `v0.1.0` queda solo en el CHANGELOG. Para retirar el back-fill se pone `BACKFILL_WITHDRAWN: "true"` en `release.yml` (`BACKFILL_VERSION` y `BACKFILL_COMMIT` siguen definidos); con el back-fill retirado, un `VERSION` igual a `BACKFILL_VERSION` es un error, porque esa versión quedó retirada. `development` no publica releases. `/health` devuelve la versión y el commit que corre, con el formato de [docs/health.md](docs/health.md). Mientras
 estemos en 0.x, una funcionalidad nueva sube el número del medio y un arreglo, el
 último; la 1.0.0 es la v1.0 Lite.
 
