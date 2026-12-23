@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // openForTest runs the dealer's preconditions on out and closes the folder
@@ -137,7 +139,8 @@ func TestPublishSetFollowsTheSystemThroughDotDot(t *testing.T) {
 }
 
 // TestPublishSetStaysInTheCheckedFolder: a symbolic link retargeted after the
-// checks does not move the publication to a folder that was not checked.
+// checks does not move the publication to a folder that was not checked, and
+// the dealer does not claim that --out holds the set.
 func TestPublishSetStaysInTheCheckedFolder(t *testing.T) {
 	base := t.TempDir()
 	checked, other := filepath.Join(base, "checked"), filepath.Join(base, "other")
@@ -157,8 +160,10 @@ func TestPublishSetStaysInTheCheckedFolder(t *testing.T) {
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishSet(od, oneFile); err != nil {
-		t.Fatalf("publishSet: %v", err)
+	// The set stays in the checked folder, and the dealer reports that --out
+	// no longer leads to it instead of reporting success.
+	if err := publishSet(od, oneFile); err == nil {
+		t.Error("publishSet reported success though --out now leads elsewhere")
 	}
 	if _, err := os.Stat(filepath.Join(checked, "c", "public.json")); err != nil {
 		t.Errorf("the set is not in the checked folder: %v", err)
@@ -183,5 +188,39 @@ func TestSplitOutNames(t *testing.T) {
 		if _, _, err := splitOut(bad); err == nil {
 			t.Errorf("splitOut accepted %q", bad)
 		}
+	}
+}
+
+// TestDealerRefusesAParentThatIsNotAFolder: a parent that is a named pipe is
+// refused at once instead of blocking.
+func TestDealerRefusesAParentThatIsNotAFolder(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dealerPreconditions(runtime.GOOS, filepath.Join(fifo, "c")); err == nil {
+		t.Error("dealer accepted a named pipe as the parent folder")
+	}
+}
+
+// TestWriteNewAtKeepsWhatItDidNotCreate: writeNewAt removes a file only when
+// it created it, so a refused create leaves an existing share untouched.
+func TestWriteNewAtKeepsWhatItDidNotCreate(t *testing.T) {
+	dir := t.TempDir()
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(fd) })
+	if err := writeNewAt(fd, "a", []byte("secret\n")); err != nil {
+		t.Fatal(err)
+	}
+	// A second create of the same name fails before creating anything and
+	// must not remove the file that was already there.
+	if err := writeNewAt(fd, "a", []byte("other\n")); err == nil {
+		t.Fatal("writeNewAt replaced an existing file")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a")); err != nil || string(b) != "secret\n" {
+		t.Errorf("the existing file changed: %q, %v", b, err)
 	}
 }

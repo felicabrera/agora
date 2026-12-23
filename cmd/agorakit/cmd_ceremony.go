@@ -141,11 +141,11 @@ func dealerPreconditions(goos, out string) (*outDir, error) {
 	if strings.HasPrefix(base, stagingPrefix) {
 		return nil, fmt.Errorf("ceremony dealer: --out may not start with %q, which is reserved for the dealer's staging directories", stagingPrefix)
 	}
-	od, err := openOut(dir, base)
+	od, err := openOut(out, dir, base)
 	if err != nil {
 		return nil, fmt.Errorf("ceremony dealer: %w", err)
 	}
-	if err := od.check(out); err != nil {
+	if err := od.check(); err != nil {
 		return nil, errors.Join(fmt.Errorf("ceremony dealer: %w", err), od.Close())
 	}
 	return od, nil

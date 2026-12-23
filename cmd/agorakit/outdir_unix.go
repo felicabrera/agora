@@ -19,6 +19,7 @@ import (
 // through the path again.
 type outDir struct {
 	dir  *os.File
+	out  string // --out as typed
 	path string // the folder as typed, for messages
 	base string
 }
@@ -29,22 +30,19 @@ type outDir struct {
 // command would. The folder has to exist already: the dealer does not create
 // folders, because a folder it created would only be durable if every
 // ancestor's entry were synced too.
-func openOut(dir, base string) (*outDir, error) {
-	f, err := os.Open(dir) // #nosec G304 -- the operator's chosen output folder
-	if errors.Is(err, os.ErrNotExist) {
+func openOut(out, dir, base string) (*outDir, error) {
+	// O_DIRECTORY makes a parent that is not a folder fail at once; without it,
+	// opening a named pipe would block.
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	switch {
+	case errors.Is(err, unix.ENOENT):
 		return nil, fmt.Errorf("the parent folder %s does not exist; create it first, the dealer does not create folders", dir)
+	case errors.Is(err, unix.ENOTDIR):
+		return nil, fmt.Errorf("%s is not a folder", dir)
+	case err != nil:
+		return nil, fmt.Errorf("opening %s: %w", dir, err)
 	}
-	if err != nil {
-		return nil, err
-	}
-	info, err := f.Stat()
-	if err == nil && !info.IsDir() {
-		err = fmt.Errorf("%s is not a folder", dir)
-	}
-	if err != nil {
-		return nil, errors.Join(err, f.Close())
-	}
-	return &outDir{dir: f, path: dir, base: base}, nil
+	return &outDir{dir: os.NewFile(uintptr(fd), dir), out: out, path: dir, base: base}, nil
 }
 
 // Close closes the open folder.
@@ -52,13 +50,23 @@ func (o *outDir) Close() error { return o.dir.Close() }
 
 func (o *outDir) fd() int { return int(o.dir.Fd()) }
 
+// join names an entry of the open folder for messages, by the folder as
+// typed. It does not clean the result, which could change what "link/.."
+// means.
+func (o *outDir) join(name string) string {
+	if strings.HasSuffix(o.path, string(filepath.Separator)) {
+		return o.path + name
+	}
+	return o.path + string(filepath.Separator) + name
+}
+
 // check refuses an existing --out and a staging directory left next to it. It
 // reads the folder's entries, so it must run once, right after openOut.
-func (o *outDir) check(out string) error {
+func (o *outDir) check() error {
 	var st unix.Stat_t
 	switch err := unix.Fstatat(o.fd(), o.base, &st, unix.AT_SYMLINK_NOFOLLOW); {
 	case err == nil:
-		return fmt.Errorf("%s already exists; refusing to overwrite or mix shares", out)
+		return fmt.Errorf("%s already exists; refusing to overwrite or mix shares", o.out)
 	case !errors.Is(err, unix.ENOENT):
 		return err
 	}
@@ -68,7 +76,7 @@ func (o *outDir) check(out string) error {
 	}
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), stagingPrefix) {
-			return fmt.Errorf("%s belongs to another dealer run in progress or to an interrupted run, and may hold secret shares; make sure no run is active, then destroy it before dealing again", filepath.Join(o.path, e.Name()))
+			return fmt.Errorf("%s belongs to another dealer run in progress or to an interrupted run, and may hold secret shares; make sure no run is active, then destroy it before dealing again", o.join(e.Name()))
 		}
 	}
 	return nil
@@ -109,7 +117,7 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 				}
 			}
 			if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
-				err = errors.Join(err, fmt.Errorf("removing %s: %w", filepath.Join(o.path, staging), rerr))
+				err = errors.Join(err, fmt.Errorf("removing %s: %w", o.join(staging), rerr))
 			}
 		}
 		if sfd >= 0 {
@@ -134,14 +142,35 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	if err = unix.Fsync(sfd); err != nil {
 		return fmt.Errorf("syncing the staging directory: %w", err)
 	}
+	var mine unix.Stat_t
+	if err = unix.Fstat(sfd, &mine); err != nil {
+		return err
+	}
 	if err = renameDir(o.fd(), staging, o.base); err != nil {
-		return fmt.Errorf("publishing the ceremony to %s: %w", filepath.Join(o.path, o.base), err)
+		return fmt.Errorf("publishing the ceremony to %s: %w", o.join(o.base), err)
 	}
 	published = true
 	if err = o.dir.Sync(); err != nil {
 		// The ceremony is already published; say so, so the operator does not
 		// assume nothing was written. Nothing is removed after the rename.
-		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", filepath.Join(o.path, o.base), o.path, err)
+		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", o.join(o.base), o.path, err)
+	}
+	return o.confirm(&mine)
+}
+
+// confirm checks, after the rename, that the entry now named base in the open
+// folder is the staging directory this run filled, and that out as typed leads
+// to it. The rename works by name, so another process able to change the folder
+// could have swapped the staging entry or moved a link of the path; in that
+// case the operator is told not to use the reported path instead of being
+// told that the set is there.
+func (o *outDir) confirm(mine *unix.Stat_t) error {
+	var got, typed unix.Stat_t
+	if err := unix.Fstatat(o.fd(), o.base, &got, unix.AT_SYMLINK_NOFOLLOW); err != nil || got.Dev != mine.Dev || got.Ino != mine.Ino {
+		return fmt.Errorf("after publishing, %s is not the folder this run filled; another process changed it, so do not use it and destroy any staging directory left in %s", o.join(o.base), o.path)
+	}
+	if err := unix.Stat(o.out, &typed); err != nil || typed.Dev != mine.Dev || typed.Ino != mine.Ino {
+		return fmt.Errorf("the ceremony was published in the folder checked before dealing, but %s no longer leads there because a link in the path changed; find the set through the folder that was checked, not through %s", o.out, o.out)
 	}
 	return nil
 }
@@ -178,6 +207,12 @@ func writeNewAt(dirfd int, name string, data []byte) (err error) {
 	defer func() {
 		if cerr := f.Close(); err == nil {
 			err = cerr
+		}
+		if err != nil {
+			// This run created the file, so it removes it: it may hold a share.
+			if uerr := unix.Unlinkat(dirfd, name, 0); uerr != nil {
+				err = errors.Join(err, fmt.Errorf("removing %s: %w", name, uerr))
+			}
 		}
 	}()
 	if _, err = f.Write(data); err != nil {

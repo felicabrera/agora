@@ -14,9 +14,9 @@ type outDir struct{}
 
 var errUnsupported = errors.New("the ceremony dealer runs only on Linux and macOS, not on " + runtime.GOOS)
 
-func openOut(_, _ string) (*outDir, error)        { return nil, errUnsupported }
+func openOut(_, _, _ string) (*outDir, error)     { return nil, errUnsupported }
 func (*outDir) Close() error                      { return nil }
-func (*outDir) check(string) error                { return errUnsupported }
+func (*outDir) check() error                      { return errUnsupported }
 func publishSet(*outDir, map[string][]byte) error { return errUnsupported }
 
 var renameDir = func(int, string, string) error { return errUnsupported }

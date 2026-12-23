@@ -33,7 +33,8 @@ checks it.
 - `agorakit ceremony dealer` requires the parent of `--out` to exist, opens it
   once and does every check, the staging, the publication and the sync inside
   that open folder, so the system resolves symbolic links and `..` as for any
-  other command and a link changed mid-run cannot move the set. Once the dealer
+  other command and a link changed mid-run cannot move the set. It reports
+  success only if `--out` leads to the folder it filled. Once the dealer
   succeeds the set survives a crash, provided the parent was already on disk
   ([#65](https://github.com/felicabrera/agora/pull/65)).
 

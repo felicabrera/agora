@@ -50,7 +50,11 @@ reglas para los enlaces simbólicos (incluidos los enlaces protegidos de Linux) 
 todo pasa dentro de esa carpeta abierta: la comprobación de que `--out` no exista y de que no
 haya restos de otra corrida, el directorio temporal, la publicación y la sincronización. Si
 alguien cambia un enlace del camino mientras el dealer corre, la ceremonia igual queda en la
-carpeta que se comprobó.
+carpeta que se comprobó. Al final, el dealer comprueba que el nombre publicado sea el directorio
+que llenó y que `--out`, tal como se escribió, lleve a él; si otro proceso cambió la carpeta o un
+enlace del camino, termina con error y explica dónde quedó, en vez de mostrar un camino que lleva
+a otro lado. Si un archivo falla a medio escribir, el dealer lo borra junto con el directorio
+temporal.
 
 El dealer escribe todo en un directorio temporal dentro de esa carpeta
 (`.ceremony-staging-*`) y lo mueve a `--out` como último paso, con un renombrado que nunca
