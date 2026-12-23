@@ -163,16 +163,23 @@ aunque llegue el titular.
 
 **Habilitación en la urna.** La urna no habilita bancas después del fin de la sesión. Un
 voto habilitado antes del fin puede terminar; si a los 5 minutos del fin no terminó, la
-habilitación se cancela sin consumir la banca y la cancelación queda en el diario. Un solo
+habilitación se cancela y la cancelación queda en el diario. Si la entrada del voto todavía
+no está en los dos discos, la banca no se consume. Si ya está y no tiene confirmación, haya
+salido o no el papel de control, la mesa indica en la pantalla si hay un papel en la
+ventana y la urna escribe esa respuesta con una anulación por plazo que nombra el intento
+de impresión abierto, en los dos discos, que libera la banca; después imprime la banda «ANULADO», debajo del papel si estaba o sola, la
+deja caer al cajón, y la mesa lo anota en el acta. Un solo
 hilo consume la banca y registra el voto en una misma entrada del diario, que se sincroniza
-en los dos discos antes de imprimir el comprobante.
+en los dos discos antes de imprimir el papel de control.
 
-El votante revisa el comprobante por la ventana de la impresora y lo confirma o lo rechaza.
-Si lo rechaza, la urna escribe una anulación de esa entrada en los dos discos, la banca no
-se consume, el papel queda anulado bajo custodia de la mesa y el votante vota de nuevo; la
-mesa registra el rechazo en el acta. Después del fin de la sesión, el voto nuevo tiene que
+El votante revisa el papel de control por la ventana de la impresora y lo confirma o lo
+rechaza. Si lo rechaza, la urna escribe una anulación por rechazo de esa entrada en los dos
+discos, la banca no se consume, la impresora agrega la banda «ANULADO» debajo del papel, lo
+corta y lo deja caer al cajón, y el votante vota de nuevo; la mesa registra el rechazo en
+el acta. Después del fin de la sesión, el voto nuevo tiene que
 terminar dentro de los mismos 5 minutos de la habilitación. Si lo confirma, la urna registra la confirmación y el
-depósito del papel en el diario y recién entonces habilita al siguiente. La confirmación no
+depósito del papel en el diario, entrega el comprobante del votante y recién entonces
+habilita al siguiente. La confirmación no
 decide el conteo: el voto cuenta desde que su entrada está en los dos discos sin anulación,
 y la confirmación sirve para conciliar el diario con los papeles de la urna.
 
@@ -186,26 +193,60 @@ posterior.
 habilitar a nadie. Un voto cuenta solo si su entrada está en los dos discos y ninguno de
 los dos tiene una anulación de esa entrada.
 
-- Si la última entrada de voto está en un solo disco, el comprobante no se imprimió,
+- Si la última entrada de voto está en un solo disco, el papel de control no se imprimió,
   porque se imprime después de sincronizar los dos, y ese voto no cuenta. La urna escribe
-  primero el registro de anulación en ese mismo disco, encadenado después del voto, y lo
+  primero una anulación de recuperación en ese mismo disco, encadenado después del voto, y lo
   sincroniza. Recién después copia el voto y la anulación al otro disco, en ese orden, y
   sincroniza.
 - Si un disco tiene una anulación que el otro no tiene, la urna copia al otro disco lo
   que le falte, el voto y la anulación en ese orden. Es una recuperación que un corte
   anterior dejó a medias.
+- Si un disco tiene un número de intento de impresión o una respuesta de la mesa sobre la
+  ventana que el otro no tiene, la urna lo copia al otro disco antes de imprimir nada o
+  habilitar a nadie. Esos registros no son votos ni anulaciones, y esa diferencia no
+  detiene la emisión.
 
 Con este orden, un segundo corte en cualquier momento de la recuperación deja el voto
 anulado: o la anulación todavía no se escribió y el voto sigue en un solo disco, o la
 anulación ya está en el disco del voto y la recuperación siguiente la copia. Un voto en
 los dos discos sin anulación solo puede venir de un consumo normal. En el voto anulado la
 banca no se consume, igual que en una habilitación sin voto registrado, y el votante puede
-votar de nuevo; la ingesta deja la papeleta anulada fuera del cómputo. Si la última entrada
-de voto cuenta y no tiene confirmación, la urna no sabe si el comprobante llegó a salir:
-lo imprime de nuevo, marcado como reimpresión, y el votante lo confirma o lo rechaza como
-siempre antes de que se habilite a otro. La mesa registra la reimpresión en el acta y deja
-el primer papel, si salió, anulado bajo custodia. Cualquier otra diferencia entre los diarios detiene la emisión y la
-mesa sigue con el reemplazo o la contingencia de la decisión 3.
+votar de nuevo; la ingesta deja la papeleta anulada fuera del cómputo. Si la última entrada es una anulación por rechazo o por plazo,
+la urna no sabe si la banda «ANULADO» llegó a salir: la imprime de nuevo sobre lo que haya
+en la ventana y lo deja caer, y la mesa confirma que la anulación está en el acta antes de
+que se habilite a otro. Si la última entrada de voto cuenta y no tiene confirmación, la
+urna no sabe si el papel de control llegó a salir. Si ya pasaron 5 minutos del fin de la
+sesión, según el reloj corregido, sigue la regla del plazo: escribe una anulación por plazo
+que nombra el intento abierto, con la respuesta de la mesa sobre la ventana para ese
+intento, imprime la banda y no reimprime. Si no, cada impresión del papel de control
+tiene un número de intento, que la urna escribe en los dos discos antes de imprimir; el
+primero va en la entrada del voto. La mesa indica en la pantalla si en la ventana hay un
+papel completo, uno incompleto o ninguno, y la urna escribe esa respuesta en los dos
+discos con el número del intento. Incompleto quiere decir que se ve impresa una parte del
+papel de control; una tira en blanco cuenta como ninguno, con la misma regla que se usa en
+el recuento. Si el papel está completo, el votante lo confirma o lo
+rechaza como siempre y no se reimprime nada, así que no queda en el cajón un papel
+anulado con la opción que el votante eligió. Si está incompleto o no hay, la urna
+reimprime como sigue. Cada intento tiene una sola respuesta: si ya está
+registrada, la urna la reusa en cualquier rama, también en la del plazo, y no la vuelve a
+pedir. Primero imprime la banda «ANULADO», que queda debajo del papel incompleto o sale
+sola, y la deja caer. Después escribe el intento
+siguiente e imprime el papel de control de nuevo, igual al original y sin marca de
+reimpresión, y el votante lo confirma o lo rechaza como siempre antes de que se habilite a
+otro. Si otro corte interrumpe la recuperación, la urna ya tiene la respuesta de la mesa
+para ese intento y no la vuelve a pedir: imprime la banda otra vez, que cae sobre el mismo
+papel o sale suelta, y sigue. Así nunca quedan en el cajón dos papeles válidos del mismo
+voto, y cada papel marcado queda registrado antes de caer. La mesa anota en el acta cada
+reimpresión y lo que respondió sobre la ventana. Si la última entrada de voto tiene
+confirmación, la urna no sabe si el comprobante del votante llegó a salir: lo imprime de
+nuevo, marcado como reimpresión, antes de habilitar a otro, y si el votante ya no está la
+mesa lo guarda con el acta. Si la impresora del comprobante falla en ese momento, la
+habilitación sigue igual: la pantalla muestra el código si el votante está, y si ya no
+está, la mesa anota en el acta que el comprobante no se entregó y el código no se muestra
+a nadie más. Solo el comprobante lleva la marca de reimpresión: si la llevaran los dos
+papeles, un votante con dos cortes tendría una marca que también aparece en un único papel
+del cajón, y eso ligaría su opción. Cualquier otra diferencia entre los diarios detiene la emisión
+y la mesa sigue con el reemplazo o la contingencia de la decisión 3.
 
 **Una banca, un canal.** En una elección mixta el padrón asigna cada banca a un solo
 canal: remoto, o una mesa presencial concreta. Titular y suplentes de una banca votan por
@@ -396,9 +437,53 @@ air-gapped. Queda abierto si los votos de una urna que no pudo exportar se recup
 después: depende de si su disco tiene una clave de recuperación además del TPM, y lo
 decide el equipo con Stefano.
 
-El TPM, el lector de tarjeta y la impresora (VVPAT) están detrás de interfaces con
-implementaciones simuladas, así que todo se desarrolla y se prueba sin el hardware. La
-aplicación va en `cmd/agora-urna`; la web, en `web/`.
+**Papeles de la urna (22/12/2026).** La urna imprime dos papeles que solo comparten el
+nombre de la elección (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción
+elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventana de la
+impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
+correlativo, banca, sesión, parada, QR ni logo. Los dos casos caen sueltos al mismo cajón sellado:
+el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. En el
+recuento no se puede saber a qué intento pertenece cada tira, porque el papel no lleva
+número, así que se clasifica con la misma regla que la mesa usó para responder sobre la
+ventana: una tira con banda que tiene algo impreso del papel de control, con la opción o
+sin ella, cuenta como un papel anulado, aunque lleve más de una banda por cortes
+repetidos; una tira que solo tiene bandas es una banda suelta. Los papeles anulados se
+concilian con los intentos de impresión anulados con un papel en la ventana, contando
+cada intento una sola vez: los rechazos, que siempre tienen papel, más los intentos que
+la recuperación o el plazo registraron con un papel completo o incompleto; las
+anulaciones de recuperación de un voto que quedó en un solo disco no tienen papel y quedan
+fuera de esa cuenta. La urna escribe en los dos discos, antes de imprimir, cada banda que
+va a imprimir con el número de intento, así que las bandas sueltas se cuentan aparte y su
+número no puede superar las bandas registradas que no quedaron sobre un papel; el acta
+anota las dos cuentas. La impresora térmica no puede tapar lo que ya imprimió ni
+retroceder el papel, así que el ocultamiento de un papel anulado es de procedimiento: en
+el recuento, apenas aparece un papel con banda, quien lo encuentra lo dobla con la cara
+impresa hacia adentro sin leerlo en voz alta ni mostrarlo, y los papeles doblados se
+cuentan y se cierran en un sobre firmado por la mesa que solo se abre por orden de la
+comisión electoral o en una auditoría. El acta anota rechazos, anulaciones por plazo y
+recuperaciones sin identificar al votante. Con la reimpresión solo para papeles
+incompletos, los papeles anulados que muestran la opción elegida quedan reducidos a los
+del plazo y a impresiones cortadas a medias; ese riesgo residual queda aceptado y escrito. La
+urna solo reimprime el papel de control después de imprimir «ANULADO» sobre el anterior, y
+la reimpresión no lleva marca, para que nunca haya dos papeles válidos del mismo voto ni
+una marca que el papel del cajón comparta con el comprobante. Después de la confirmación, una segunda impresora del mismo modelo entrega el
+comprobante del votante, con el código de verificación (Especificación Criptográfica,
+sección 4.9), el nombre de la elección y la fecha, sin la opción, la mesa ni la hora. Si
+el papel de control llevara el código, quien abra el cajón podría ligar la opción de
+cualquiera que le muestre su comprobante; la hora y el orden permitirían cruzar el papel
+con el diario o con la fila, por eso la mesa mezcla los papeles antes del recuento. Una
+falla de la impresora del comprobante no detiene la emisión: la mesa la anota en el acta
+y la pantalla final muestra el código. Cada impresora se identifica por su número de serie
+USB, declarado en el perfil del hardware, y la urna solo manda el papel de control al
+dispositivo con el número de la impresora de control y el comprobante al dispositivo con el
+número de la impresora del comprobante, así la opción nunca sale por la impresora del
+comprobante. Si falta la impresora de control o su número no coincide, la urna no abre. Si
+falta la impresora del comprobante o su número no coincide, la urna abre igual, no manda
+nada a ese dispositivo, la mesa lo anota en el acta y la pantalla final muestra el código.
+
+El TPM, el lector de tarjeta y las dos impresoras (papel de control y comprobante) están
+detrás de interfaces con implementaciones simuladas, así que todo se desarrolla y se
+prueba sin el hardware. La aplicación va en `cmd/agora-urna`; la web, en `web/`.
 
 ### 8. Facilidad de uso como requisito de entrada
 
@@ -528,7 +613,7 @@ Reglas generales, que valen para todo el código:
 | C-14 | Original, copia y reenvío de un lote al mismo tiempo. | Bloqueo por mesa con máquina de estados; el reenvío es idempotente por el hash del lote. | `internal/batch` |
 | C-15 | Dos lotes de una misma urna de reserva para mesas distintas. | Bloqueo de la urna de reserva; las dos mesas pasan a la comisión. | `internal/batch` |
 | C-16 | El original llega mientras el cierre decide usar la copia. | Mismo bloqueo por mesa que C-14; usar la copia es una transición condicional. Un original que llega antes de que termine el cierre se compara con la copia: si no coincide, la mesa pasa a la comisión y el cierre no termina. Solo uno que llega después del cierre se archiva o se registra como incidente (decisión 3). | `internal/batch`, `internal/election` |
-| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del comprobante; una habilitación sin voto registrado no consume la banca; un comprobante rechazado anula la entrada en los dos discos y libera la banca; al reiniciar, una última entrada que cuenta sin confirmación se reimprime para que el votante la confirme o la rechace; una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
+| C-17 | Doble toque, corte de energía o fin de sesión en la urna. | Un solo hilo de consumo; la entrada del diario se sincroniza en los dos discos antes del papel de control; una habilitación sin voto registrado no consume la banca; un papel de control rechazado anula la entrada en los dos discos y libera la banca; un voto en los dos discos sin confirmar a los 5 minutos del fin de sesión, también si la urna reinicia después de ese plazo, se anula por plazo con lo que la mesa ve en la ventana y la banda ANULADO; un intento de impresión o una respuesta de la mesa que falta en un disco se copia antes de seguir; al reiniciar, una última anulación por rechazo o por plazo vuelve a imprimir la banda ANULADO, una última entrada que cuenta sin confirmación registra en los dos discos lo que la mesa ve en la ventana para ese intento de impresión; con un papel completo el votante lo confirma o lo rechaza sin reimprimir, y con uno incompleto o ninguno la urna imprime ANULADO y después reimprime el papel de control sin marca, y una última entrada confirmada reimprime el comprobante del votante, o muestra el código si esa impresora falla; una entrada de voto que está en un solo disco se anula primero en ese disco y después se copia con su anulación al otro, sin consumir la banca, y una anulación que falta en un disco se copia, así que un segundo corte no hace contar el voto; el cierre de sesión se escribe después del voto en curso o de su cancelación a los 5 minutos (decisión 3). | `cmd/agora-urna` |
 | C-18 | Métricas leídas mientras se aceptan votos. | Cada corte se lee en una sola consulta o en una transacción `REPEATABLE READ`, para que totales y desgloses salgan de la misma instantánea; el valor vigente de una celda sube solo en el conteo de la última franja, si esa franja trae 5 o más votos, y los votos de franjas con menos de 5 no se publican en vivo, y los subtotales y el total son la suma de los valores vigentes de sus partes, no el conteo real (decisión 9). | `internal/httpapi`, `internal/storage` |
 
 Ninguna fila coordina el canal remoto con una mesa sin red, y no hace falta: "una banca,
@@ -713,8 +798,9 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
 1. Alta y provisión de la urna contra el servidor: registro de la urna y su clave de
    firma, y descarga del manifiesto y de la clave pública (`internal/httpapi`).
 2. Aplicación de la urna (Go + Fyne): papeleta con el mismo `crypto/`, diario encadenado
-   en dos discos, habilitación con tarjeta, comprobante VVPAT, y firma y entrega del lote
-   con TLS mutuo. TPM, lector e impresora simulados (`cmd/agora-urna`).
+   en dos discos, habilitación con tarjeta, papel de control (VVPAT) y comprobante del
+   votante, y firma y entrega del lote con TLS mutuo. TPM, lector e impresoras simulados
+   (`cmd/agora-urna`).
 3. Mesas, urnas y seguimiento de lotes recibidos en el panel de administración (`web/`).
 4. Elección mixta (remota + presencial) de punta a punta en agora-test.
 5. Métricas de participación de las mesas de urna, que aparecen al cierre con su lote
@@ -727,9 +813,9 @@ Siguiendo las fases de la hoja de ruta. Entre paréntesis, dónde va cada pieza.
    aprovisionar, cancelación de la habilitación a los 5 minutos del fin de la sesión,
    conciliación de los dos diarios al reiniciar tras un corte de energía, y
    pruebas de C-14 a C-17, de la deriva del reloj con su cota de error, de la corrección
-   de la hora en las decisiones de la jornada, del rechazo y la reimpresión del comprobante
-   y de un segundo corte durante la recuperación (`cmd/agora-urna`, `internal/httpapi`,
-   `internal/batch`).
+   de la hora en las decisiones de la jornada, del rechazo y la reimpresión del papel de
+   control y del comprobante, y de un segundo corte durante la recuperación
+   (`cmd/agora-urna`, `internal/httpapi`, `internal/batch`).
 
 Los nombres de paquete de `internal/` son la ubicación prevista; el PR que crea cada uno
 puede ajustarlos si lo justifica, actualizando este documento.
