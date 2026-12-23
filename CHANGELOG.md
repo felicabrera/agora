@@ -21,6 +21,12 @@ checks it.
   valid proofs. An invalid proof blocks the publication and names the
   authority; combining and publishing is one state transition
   ([#62](https://github.com/felicabrera/agora/pull/62)).
+- Verifiable key ceremony for ÁGORA Lite: Feldman commitments and `VerifyShare`
+  in `crypto/threshold`, a minimal `Ceremony` interface with a dealer
+  implementation in `internal/ceremony` that drops the polynomial after dealing,
+  and `agorakit ceremony dealer|verify`, which writes one file per authority
+  (share and commitments) plus the public key as one set that appears whole or
+  not at all, and checks a share against the commitments ([#63](https://github.com/felicabrera/agora/pull/63)).
 
 ## [0.3.0] - 2026-12-21
 
