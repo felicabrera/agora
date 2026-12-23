@@ -21,6 +21,7 @@ type outDir struct {
 	dir  *os.File
 	out  string // --out as typed
 	path string // the folder as typed, for messages
+	real string // the folder's resolved path when it was opened, or ""
 	base string
 }
 
@@ -42,7 +43,37 @@ func openOut(out, dir, base string) (*outDir, error) {
 	case err != nil:
 		return nil, fmt.Errorf("opening %s: %w", dir, err)
 	}
-	return &outDir{dir: os.NewFile(uintptr(fd), dir), out: out, path: dir, base: base}, nil
+	o := &outDir{dir: os.NewFile(uintptr(fd), dir), out: out, path: dir, base: base}
+	o.real = o.resolvedPath()
+	return o, nil
+}
+
+// resolvedPath returns where the open folder was found, for messages only: the
+// dealer never uses it to reach the folder. It is kept only if it leads to the
+// same folder as the open descriptor, so a message never points elsewhere.
+func (o *outDir) resolvedPath() string {
+	real, err := filepath.EvalSymlinks(o.path)
+	if err != nil {
+		return ""
+	}
+	real, err = filepath.Abs(real)
+	if err != nil {
+		return ""
+	}
+	var byPath, byFD unix.Stat_t
+	if unix.Stat(real, &byPath) != nil || unix.Fstat(o.fd(), &byFD) != nil || byPath.Dev != byFD.Dev || byPath.Ino != byFD.Ino {
+		return ""
+	}
+	return real
+}
+
+// where names the folder the dealer opened, for messages: its resolved path
+// when known, otherwise the folder as typed.
+func (o *outDir) where() string {
+	if o.real != "" {
+		return o.real
+	}
+	return o.path
 }
 
 // Close closes the open folder.
@@ -121,7 +152,9 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 			}
 		}
 		if sfd >= 0 {
-			if cerr := unix.Close(sfd); cerr != nil && err == nil {
+			// After publication the staging descriptor no longer matters: its
+			// contents are synced and renamed, so a close error is not news.
+			if cerr := unix.Close(sfd); cerr != nil && err == nil && !published {
 				err = cerr
 			}
 		}
@@ -142,20 +175,27 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	if err = unix.Fsync(sfd); err != nil {
 		return fmt.Errorf("syncing the staging directory: %w", err)
 	}
-	var mine unix.Stat_t
+	// Rename only the staging directory this run filled: the rename works by
+	// name, so check first that the name still denotes it.
+	var mine, named unix.Stat_t
 	if err = unix.Fstat(sfd, &mine); err != nil {
 		return err
+	}
+	if err = unix.Fstatat(o.fd(), staging, &named, unix.AT_SYMLINK_NOFOLLOW); err != nil || named.Dev != mine.Dev || named.Ino != mine.Ino {
+		return fmt.Errorf("%s is no longer the staging directory this run filled; another process changed %s, so nothing was published", o.join(staging), o.where())
 	}
 	if err = renameDir(o.fd(), staging, o.base); err != nil {
 		return fmt.Errorf("publishing the ceremony to %s: %w", o.join(o.base), err)
 	}
+	// From here on nothing is removed: the set is published.
 	published = true
-	if err = o.dir.Sync(); err != nil {
-		// The ceremony is already published; say so, so the operator does not
-		// assume nothing was written. Nothing is removed after the rename.
-		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", o.join(o.base), o.path, err)
+	if err = o.confirm(&mine); err != nil {
+		return err
 	}
-	return o.confirm(&mine)
+	if err = o.dir.Sync(); err != nil {
+		return fmt.Errorf("the ceremony was published to %s, but syncing %s failed, so it may not survive a crash: %w", o.out, o.where(), err)
+	}
+	return nil
 }
 
 // confirm checks, after the rename, that the entry now named base in the open
@@ -167,10 +207,10 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 func (o *outDir) confirm(mine *unix.Stat_t) error {
 	var got, typed unix.Stat_t
 	if err := unix.Fstatat(o.fd(), o.base, &got, unix.AT_SYMLINK_NOFOLLOW); err != nil || got.Dev != mine.Dev || got.Ino != mine.Ino {
-		return fmt.Errorf("after publishing, %s is not the folder this run filled; another process changed it, so do not use it and destroy any staging directory left in %s", o.join(o.base), o.path)
+		return fmt.Errorf("after publishing, %s in %s is not the folder this run filled; another process changed that folder, so do not use it, and destroy every staging directory and copy of the shares there before dealing again", o.base, o.where())
 	}
 	if err := unix.Stat(o.out, &typed); err != nil || typed.Dev != mine.Dev || typed.Ino != mine.Ino {
-		return fmt.Errorf("the ceremony was published in the folder checked before dealing, but %s no longer leads there because a link in the path changed; find the set through the folder that was checked, not through %s", o.out, o.out)
+		return fmt.Errorf("the ceremony was published as %s in %s, the folder checked before dealing, but %s no longer leads there because a link in the path changed; take the set from %s, or destroy it before dealing again", o.base, o.where(), o.out, o.where())
 	}
 	return nil
 }

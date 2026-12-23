@@ -52,8 +52,9 @@ haya restos de otra corrida, el directorio temporal, la publicación y la sincro
 alguien cambia un enlace del camino mientras el dealer corre, la ceremonia igual queda en la
 carpeta que se comprobó. Al final, el dealer comprueba que el nombre publicado sea el directorio
 que llenó y que `--out`, tal como se escribió, lleve a él; si otro proceso cambió la carpeta o un
-enlace del camino, termina con error y explica dónde quedó, en vez de mostrar un camino que lleva
-a otro lado. Si un archivo falla a medio escribir, el dealer lo borra junto con el directorio
+enlace del camino, termina con error y da el camino real de la carpeta donde quedó, en vez de
+mostrar un camino que lleva a otro lado. Antes de renombrar comprueba además que el directorio
+temporal siga siendo el que llenó, y si no, no publica nada. Si un archivo falla a medio escribir, el dealer lo borra junto con el directorio
 temporal.
 
 El dealer escribe todo en un directorio temporal dentro de esa carpeta

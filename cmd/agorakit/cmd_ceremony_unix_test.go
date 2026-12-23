@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -162,8 +163,16 @@ func TestPublishSetStaysInTheCheckedFolder(t *testing.T) {
 	}
 	// The set stays in the checked folder, and the dealer reports that --out
 	// no longer leads to it instead of reporting success.
-	if err := publishSet(od, oneFile); err == nil {
-		t.Error("publishSet reported success though --out now leads elsewhere")
+	err := publishSet(od, oneFile)
+	if err == nil {
+		t.Fatal("publishSet reported success though --out now leads elsewhere")
+	}
+	realChecked, rerr := filepath.EvalSymlinks(checked)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if !strings.Contains(err.Error(), realChecked) {
+		t.Errorf("the error does not say where the set is: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(checked, "c", "public.json")); err != nil {
 		t.Errorf("the set is not in the checked folder: %v", err)
