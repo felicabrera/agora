@@ -293,3 +293,18 @@ func TestOpenStagingRefusesADirectoryThatIsNotPrivateAndEmpty(t *testing.T) {
 	}
 	_ = unix.Close(sfd)
 }
+
+// TestDealerRequiresAPrivateParent: a parent other users can write to is
+// refused before any key is dealt, since they could race the dealer.
+func TestDealerRequiresAPrivateParent(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dealerPreconditions(runtime.GOOS, filepath.Join(parent, "c")); err == nil {
+		t.Error("dealer accepted a parent folder that others can write to")
+	}
+}

@@ -92,5 +92,12 @@ distinto al de las demás.
   pero en Go eso libera los valores para el recolector de basura, no sobrescribe su
   memoria. Por eso Lite lo acepta y Pro lo reemplaza por un DKG.
 - Llevar cada archivo a su titular por un canal de confianza es tarea del operador.
+- La carpeta padre de `--out` tiene que ser del operador y solo él puede escribir en ella
+  (sin permiso de escritura para el grupo ni para otros); si no, el dealer no reparte. Así
+  ningún otro usuario puede cambiar las entradas de esa carpeta mientras el dealer corre.
+  Un proceso del mismo usuario queda fuera de lo que el dealer puede defender: puede leer los
+  shares igual, así que las comprobaciones de identidad del directorio temporal sirven para
+  detectar errores y cambios accidentales, no para frenarlo. La máquina del dealer tiene que
+  estar dedicada a la ceremonia mientras corre.
 - Los archivos están versionados (`agora-ceremony-authority/v1`, `agora-ceremony-public/v1`)
   y el grupo es ristretto255.

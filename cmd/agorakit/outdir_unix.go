@@ -109,6 +109,18 @@ func (o *outDir) join(name string) string {
 // check refuses an existing --out and a staging directory left next to it. It
 // reads the folder's entries, so it must run once, right after openOut.
 func (o *outDir) check() error {
+	// Only this user may change the folder that will hold the shares. If
+	// another user could create, rename or remove entries in it, they could
+	// race the dealer between its checks and its steps; a process of this
+	// same user can read the shares anyway, so it is outside what the dealer
+	// can defend against.
+	var parent unix.Stat_t
+	if err := unix.Fstat(o.fd(), &parent); err != nil {
+		return err
+	}
+	if int(parent.Uid) != os.Geteuid() || parent.Mode&0o022 != 0 {
+		return fmt.Errorf("%s must belong to you and be writable only by you (no group or other write permission), because it will hold the secret shares; use a private folder", o.where())
+	}
 	var st unix.Stat_t
 	switch err := unix.Fstatat(o.fd(), o.base, &st, unix.AT_SYMLINK_NOFOLLOW); {
 	case err == nil:
@@ -185,13 +197,9 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	}()
 	if sfd, err = openStaging(o.fd(), staging); err != nil {
 		sfd = -1
-		// Nothing was written. The name may be this run's empty directory or,
-		// if another process replaced it, someone else's; an empty-directory
-		// removal cannot delete anything with content in it.
-		if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil && !errors.Is(rerr, unix.ENOENT) {
-			err = errors.Join(err, fmt.Errorf("%s was left in place (%w); destroy it before dealing again", o.join(staging), rerr))
-		}
-		return err
+		// Nothing was written. The name is left alone: it cannot be shown to
+		// be this run's directory, so the operator checks it.
+		return fmt.Errorf("%w; nothing was written, and %s was left in place: check it and destroy it before dealing again", err, o.join(staging))
 	}
 	if err = unix.Fstat(sfd, &owned); err != nil {
 		return err
@@ -223,7 +231,9 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	same, serr := sameEntry(o.fd(), o.base, &owned)
 	if serr != nil {
 		published = true
-		return fmt.Errorf("the ceremony was renamed to %s in %s, but checking it afterwards failed (%w), so it was kept and not synced; check that folder by hand before using or destroying it", o.base, o.where(), serr)
+		return errors.Join(
+			fmt.Errorf("the ceremony was renamed to %s in %s, but checking it afterwards failed (%w), so it was kept; check that folder by hand before using or destroying it", o.base, o.where(), serr),
+			o.dir.Sync())
 	}
 	if !same {
 		return fmt.Errorf("after the rename, %s in %s is not the folder this run filled; another process changed that folder, so do not use it. The shares this run wrote are being removed, and any failure to remove them is reported with this error; its empty staging folder may remain wherever that process moved it", o.base, o.where())

@@ -37,7 +37,8 @@ checks it.
 
 ### Fixed
 
-- `agorakit ceremony dealer` requires the parent of `--out` to exist, opens it
+- `agorakit ceremony dealer` requires the parent of `--out` to exist and be
+  writable only by the operator, opens it
   once and does every check, the staging, the publication and the sync inside
   that open folder, so the system resolves symbolic links and `..` as for any
   other command and a link changed mid-run cannot move the set. It reports
