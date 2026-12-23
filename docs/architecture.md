@@ -440,12 +440,18 @@ nombre de la elección (documento de la urna, sección 2.2). El papel de control
 elegida, el nombre de la elección y la mesa; el votante lo revisa por la ventana de la
 impresora y lo confirma o lo rechaza. No lleva código de verificación, hash, hora, número
 correlativo, banca, sesión, parada, QR ni logo. Los dos casos caen sueltos al mismo cajón sellado:
-el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. Los papeles
-con banda y con opción se concilian con los intentos de impresión anulados con un papel en
-la ventana, contando cada intento una sola vez: los rechazos, que siempre tienen papel, más
-los intentos que la recuperación o el plazo registraron con papel; las
+el rechazado lleva la banda «ANULADO» y en el recuento se separa y no se cuenta. En el
+recuento, una tira con banda que tiene algo impreso del papel de control, con la opción o
+sin ella, cuenta como un papel anulado, aunque lleve más de una banda por cortes
+repetidos; una tira que solo tiene bandas es una banda suelta. Los papeles anulados se
+concilian con los intentos de impresión anulados con un papel en la ventana, contando
+cada intento una sola vez: los rechazos, que siempre tienen papel, más los intentos que
+la recuperación o el plazo registraron con un papel completo o incompleto; las
 anulaciones de recuperación de un voto que quedó en un solo disco no tienen papel y quedan
-fuera de esa cuenta, y una banda suelta, sin opción, se separa y se anota en el acta. La impresora térmica no puede tapar lo que ya imprimió ni
+fuera de esa cuenta. La urna escribe en los dos discos, antes de imprimir, cada banda que
+va a imprimir con el número de intento, así que las bandas sueltas se cuentan aparte y su
+número no puede superar las bandas registradas que no quedaron sobre un papel; el acta
+anota las dos cuentas. La impresora térmica no puede tapar lo que ya imprimió ni
 retroceder el papel, así que el ocultamiento de un papel anulado es de procedimiento: en
 el recuento, apenas aparece un papel con banda, quien lo encuentra lo dobla con la cara
 impresa hacia adentro sin leerlo en voz alta ni mostrarlo, y los papeles doblados se
@@ -464,8 +470,12 @@ cualquiera que le muestre su comprobante; la hora y el orden permitirían cruzar
 con el diario o con la fila, por eso la mesa mezcla los papeles antes del recuento. Una
 falla de la impresora del comprobante no detiene la emisión: la mesa la anota en el acta
 y la pantalla final muestra el código. Cada impresora se identifica por su número de serie
-USB, declarado en el perfil del hardware, para que la opción nunca salga por la impresora
-del comprobante; si no coinciden, la urna no abre.
+USB, declarado en el perfil del hardware, y la urna solo manda el papel de control al
+dispositivo con el número de la impresora de control y el comprobante al dispositivo con el
+número de la impresora del comprobante, así la opción nunca sale por la impresora del
+comprobante. Si falta la impresora de control o su número no coincide, la urna no abre. Si
+falta la impresora del comprobante o su número no coincide, la urna abre igual, no manda
+nada a ese dispositivo, la mesa lo anota en el acta y la pantalla final muestra el código.
 
 El TPM, el lector de tarjeta y las dos impresoras (papel de control y comprobante) están
 detrás de interfaces con implementaciones simuladas, así que todo se desarrolla y se
