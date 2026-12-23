@@ -95,6 +95,11 @@ distinto al de las demás.
 - La carpeta padre de `--out` tiene que ser del operador y solo él puede escribir en ella
   (sin permiso de escritura para el grupo ni para otros); si no, el dealer no reparte. Así
   ningún otro usuario puede cambiar las entradas de esa carpeta mientras el dealer corre.
+  En macOS, además, la carpeta no puede tener entradas de ACL que den permisos a otros
+  usuarios; se ven con `ls -led carpeta`. El dealer no las lee porque macOS solo las expone
+  por una API de C, y sumar cgo al binario de la ceremonia complica compilarlo y auditarlo
+  más de lo que aporta: una ACL así solo la pone el dueño de la carpeta o un administrador.
+  Revisarlo es parte de preparar la máquina de la ceremonia.
   Un proceso del mismo usuario queda fuera de lo que el dealer puede defender: puede leer los
   shares igual, así que las comprobaciones de identidad del directorio temporal sirven para
   detectar errores y cambios accidentales, no para frenarlo. La máquina del dealer tiene que
