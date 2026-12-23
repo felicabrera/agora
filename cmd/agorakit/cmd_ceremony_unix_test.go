@@ -233,3 +233,23 @@ func TestWriteNewAtKeepsWhatItDidNotCreate(t *testing.T) {
 		t.Errorf("the existing file changed: %q, %v", b, err)
 	}
 }
+
+// TestPublishSetRejectsASwappedResult: if what ends up under the final name is
+// not this run's staging directory, the run fails, its shares are removed and
+// the foreign folder is left alone.
+func TestPublishSetRejectsASwappedResult(t *testing.T) {
+	parent := t.TempDir()
+	out := filepath.Join(parent, "c")
+	od := openForTest(t, out)
+	saved := renameDir
+	renameDir = func(int, string, string) error { return os.Mkdir(out, 0o700) }
+	t.Cleanup(func() { renameDir = saved })
+	files := map[string][]byte{"authority-1.json": []byte("secret\n")}
+	if err := publishSet(od, files); err == nil {
+		t.Fatal("publishSet reported success with a foreign folder under the final name")
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Errorf("the foreign folder was removed: %v", err)
+	}
+	assertNoStaging(t, parent)
+}

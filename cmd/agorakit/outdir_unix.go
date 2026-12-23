@@ -150,19 +150,21 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 		return err
 	}
 	sfd := -1
+	var owned unix.Stat_t // the identity of this run's staging directory
 	var written []string
 	published := false
-	stagingMine := true
 	defer func() {
 		if err != nil && !published {
-			// Remove the shares, then the staging directory, so a failed run
-			// leaves nothing behind.
+			// Remove the shares through the descriptor, which always reaches
+			// this run's own directory, then that directory's name, but only
+			// if the name still denotes it: a name another process replaced is
+			// not this run's to remove.
 			for _, name := range written {
 				if uerr := unix.Unlinkat(sfd, name, 0); uerr != nil {
 					err = errors.Join(err, fmt.Errorf("removing %s: %w", name, uerr))
 				}
 			}
-			if stagingMine {
+			if sfd >= 0 && sameEntry(o.fd(), staging, &owned) {
 				if rerr := unix.Unlinkat(o.fd(), staging, unix.AT_REMOVEDIR); rerr != nil {
 					err = errors.Join(err, fmt.Errorf("removing %s: %w", o.join(staging), rerr))
 				}
@@ -181,6 +183,9 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 		sfd = -1
 		return err
 	}
+	if err = unix.Fstat(sfd, &owned); err != nil {
+		return err
+	}
 	for name, data := range files {
 		if err = writeNewAt(sfd, name, data); err != nil {
 			return err
@@ -194,41 +199,43 @@ func publishSet(o *outDir, files map[string][]byte) (err error) {
 	}
 	// Rename only the staging directory this run filled: the rename works by
 	// name, so check first that the name still denotes it.
-	var mine, named unix.Stat_t
-	if err = unix.Fstat(sfd, &mine); err != nil {
-		return err
-	}
-	if err = unix.Fstatat(o.fd(), staging, &named, unix.AT_SYMLINK_NOFOLLOW); err != nil || named.Dev != mine.Dev || named.Ino != mine.Ino {
-		// The name is no longer this run's directory: remove the shares through
-		// the descriptor, but leave the name alone.
-		stagingMine = false
-		return fmt.Errorf("%s is no longer the staging directory this run filled; another process changed %s, so nothing was published", o.join(staging), o.where())
+	if !sameEntry(o.fd(), staging, &owned) {
+		return fmt.Errorf("%s is no longer the staging directory this run filled; another process changed %s, so nothing was published and the shares this run wrote were removed", o.join(staging), o.where())
 	}
 	if err = renameDir(o.fd(), staging, o.base); err != nil {
 		return fmt.Errorf("publishing the ceremony to %s: %w", o.join(o.base), err)
 	}
+	// If the name was swapped in the instant before the rename, what got
+	// published is not this run's directory: treat the run as failed, so the
+	// shares are removed through the descriptor and the foreign name is left
+	// alone.
+	if !sameEntry(o.fd(), o.base, &owned) {
+		return fmt.Errorf("after the rename, %s in %s is not the folder this run filled; another process changed that folder, so do not use it. The shares this run wrote were removed; its empty staging folder may remain wherever that process moved it", o.base, o.where())
+	}
 	// From here on nothing is removed: the set is published. Sync the open
-	// folder first, so the entry is on disk whatever the confirmation finds,
-	// then confirm; report both problems if both happen.
+	// folder first, so the entry is on disk whatever the last check finds;
+	// report both problems if both happen.
 	published = true
 	var serr error
 	if e := o.dir.Sync(); e != nil {
 		serr = fmt.Errorf("the ceremony was published as %s in %s, but syncing that folder failed, so it may not survive a crash: %w", o.base, o.where(), e)
 	}
-	return errors.Join(serr, o.confirm(&mine))
+	return errors.Join(serr, o.confirmTyped(&owned))
 }
 
-// confirm checks, after the rename, that the entry now named base in the open
-// folder is the staging directory this run filled, and that out as typed leads
-// to it. The rename works by name, so another process able to change the folder
-// could have swapped the staging entry or moved a link of the path; in that
-// case the operator is told not to use the reported path instead of being
-// told that the set is there.
-func (o *outDir) confirm(mine *unix.Stat_t) error {
-	var got, typed unix.Stat_t
-	if err := unix.Fstatat(o.fd(), o.base, &got, unix.AT_SYMLINK_NOFOLLOW); err != nil || got.Dev != mine.Dev || got.Ino != mine.Ino {
-		return fmt.Errorf("after publishing, %s in %s is not the folder this run filled; another process changed that folder, so do not use it, and destroy every staging directory and copy of the shares there before dealing again", o.base, o.where())
-	}
+// sameEntry reports whether name in the folder dirfd is the directory whose
+// identity is want.
+func sameEntry(dirfd int, name string, want *unix.Stat_t) bool {
+	var got unix.Stat_t
+	return unix.Fstatat(dirfd, name, &got, unix.AT_SYMLINK_NOFOLLOW) == nil && got.Dev == want.Dev && got.Ino == want.Ino
+}
+
+// confirmTyped checks that --out as typed leads to the published directory. A
+// link in the path can change while the dealer runs; the set then stays in the
+// folder that was checked, and the operator is told where it is instead of
+// being told that --out holds it.
+func (o *outDir) confirmTyped(mine *unix.Stat_t) error {
+	var typed unix.Stat_t
 	if err := unix.Stat(o.out, &typed); err != nil || typed.Dev != mine.Dev || typed.Ino != mine.Ino {
 		return fmt.Errorf("the ceremony was published as %s in %s, the folder checked before dealing, but %s no longer leads there because a link in the path changed; take the set from %s, or destroy it before dealing again", o.base, o.where(), o.out, o.where())
 	}
