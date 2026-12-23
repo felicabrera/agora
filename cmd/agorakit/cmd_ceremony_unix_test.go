@@ -259,9 +259,9 @@ func TestPublishSetRejectsASwappedResult(t *testing.T) {
 // holds something, as one another user put in its place would.
 func TestOpenStagingRefusesADirectoryThatIsNotPrivateAndEmpty(t *testing.T) {
 	parent := t.TempDir()
-	fd, err := unix.Open(parent, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		t.Fatal(err)
+	fd, oerr := unix.Open(parent, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if oerr != nil {
+		t.Fatal(oerr)
 	}
 	t.Cleanup(func() { _ = unix.Close(fd) })
 	open := filepath.Join(parent, "open")
@@ -287,9 +287,9 @@ func TestOpenStagingRefusesADirectoryThatIsNotPrivateAndEmpty(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(parent, "mine"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sfd, err := openStaging(fd, "mine")
-	if err != nil {
-		t.Fatalf("openStaging refused a private empty directory: %v", err)
+	sfd, serr := openStaging(fd, "mine")
+	if serr != nil {
+		t.Fatalf("openStaging refused a private empty directory: %v", serr)
 	}
 	_ = unix.Close(sfd)
 }
