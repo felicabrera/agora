@@ -61,9 +61,11 @@ checks it.
   confirm, falls back between returning it to draft and deleting it, and counts
   as deleted a retried delete that answers HTTP 404. A publish that fails also
   withdraws the Release, and in the back-fill pass a failed check that a tag is
-  in `main` no longer blocks the version of `main`.
+  in `main` no longer blocks the version of `main`
+  ([#68](https://github.com/felicabrera/agora/pull/68)).
 - The architecture document says again that the urn's transfer medium is still
-  pending approval in the air-gapped requirements.
+  pending approval in the air-gapped requirements
+  ([#68](https://github.com/felicabrera/agora/pull/68)).
 
 ## [0.3.0] - 2026-12-21
 
