@@ -57,6 +57,11 @@ checks it.
 - The `Release` workflow returns a published Release to draft when it cannot
   read its tag back after publishing, instead of leaving it public without that
   check ([#51](https://github.com/felicabrera/agora/pull/51)).
+- The `Release` workflow retries when it withdraws a Release it could not
+  confirm, falls back between returning it to draft and deleting it, and counts
+  as deleted a retried delete that answers HTTP 404. A publish that fails also
+  withdraws the Release, and in the back-fill pass a failed check that a tag is
+  in `main` no longer blocks the version of `main`.
 
 ## [0.3.0] - 2026-12-21
 
