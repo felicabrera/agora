@@ -68,6 +68,85 @@ jobs:
         if: steps.detect.outputs.has_go == 'true'
         run: go tool cover -func=coverage.out
 
+  # Architecture decision 1: a single ballot implementation in pure Go that runs
+  # on the server, in the browser (WebAssembly) and on the ballot box
+  # (linux/amd64 without cgo). crypto/ must therefore build for both targets and
+  # must not perform I/O: no filesystem, network or logging. Randomness comes in
+  # through io.Reader parameters (crypto/rand by default), never from os.
+  crypto-portability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Detect crypto/ code
+        id: detect
+        run: |
+          if [ -f go.mod ] && [ -n "$(find ./crypto -name '*.go' -print -quit 2>/dev/null)" ]; then
+            echo "has_crypto=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_crypto=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Go code under crypto/; the job reports success without running checks."
+          fi
+
+      - name: Setup Go
+        if: steps.detect.outputs.has_crypto == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ hashFiles('**/go.sum') != '' }}
+
+      # Runs before the builds so that a forbidden import is reported as such,
+      # not hidden behind an unrelated compile error.
+      - name: Forbid I/O imports in crypto/
+        if: steps.detect.outputs.has_crypto == 'true'
+        # Direct, non-test imports only: .Imports excludes _test.go files, so
+        # tests may still use os (t.TempDir, fixtures). Transitive dependencies
+        # are not checked, because fmt itself imports os. The list is evaluated
+        # for both targets so a file behind a build tag cannot slip through.
+        # Stricter than the minimum (os, net, net/http, log, log/slog): every
+        # subpackage of os, net and log, plus syscall and io/ioutil, which are
+        # I/O through another door. internal/ is the server-side application
+        # code; crypto/ must stay a leaf that the browser and the ballot box can
+        # import on their own.
+        run: |
+          module_re="$(go list -m | sed 's/[.]/[.]/g')"
+          forbidden="^(os|net|log|syscall)(/.*)?\$|^io/ioutil\$|^${module_re}/internal(/.*)?\$"
+          status=0
+          for target in js/wasm linux/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            imports="$(GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go list -f '{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}' ./crypto/...)"
+            bad="$(printf '%s\n' "$imports" | awk -v re="$forbidden" 'NF == 2 && $2 ~ re')"
+            if [ -n "$bad" ]; then
+              status=1
+              while read -r pkg imp; do
+                echo "::error::$pkg imports $imp ($target). crypto/ must not do I/O (os, net, log, syscall, io/ioutil) nor import internal/."
+              done <<< "$bad"
+            fi
+          done
+          if [ "$status" -eq 0 ]; then
+            echo "No forbidden imports in crypto/ for js/wasm and linux/amd64."
+          fi
+          exit "$status"
+
+      - name: Build for the browser (js/wasm)
+        if: steps.detect.outputs.has_crypto == 'true'
+        run: GOOS=js GOARCH=wasm go build ./crypto/...
+
+      - name: Build for the ballot box (linux/amd64, no cgo)
+        if: steps.detect.outputs.has_crypto == 'true'
+        run: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./crypto/...
+
+      # Since Go 1.24 the wasm launcher lives in lib/wasm (it used to be in
+      # misc/wasm). It runs the test binary under Node, which ubuntu-latest ships.
+      - name: Test under js/wasm (Node)
+        if: steps.detect.outputs.has_crypto == 'true'
+        run: |
+          node --version
+          GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./crypto/...
+
   security-scan:
     runs-on: ubuntu-latest
     steps:
