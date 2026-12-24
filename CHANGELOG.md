@@ -62,6 +62,8 @@ checks it.
   as deleted a retried delete that answers HTTP 404. A publish that fails also
   withdraws the Release, and in the back-fill pass a failed check that a tag is
   in `main` no longer blocks the version of `main`.
+- The architecture document says again that the urn's transfer medium is still
+  pending approval in the air-gapped requirements.
 
 ## [0.3.0] - 2026-12-21
 
