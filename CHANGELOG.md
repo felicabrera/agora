@@ -60,8 +60,9 @@ checks it.
 - The `Release` workflow retries when it withdraws a Release it could not
   confirm, falls back between returning it to draft and deleting it, and counts
   as deleted a retried delete that answers HTTP 404. A publish that fails also
-  withdraws the Release, and in the back-fill pass a failed check that a tag is
-  in `main` no longer blocks the version of `main`
+  tries to withdraw the Release, and the workflow reports an error if it can be
+  neither deleted nor returned to draft. In the back-fill pass a failed check
+  that a tag is in `main` no longer blocks the version of `main`
   ([#68](https://github.com/felicabrera/agora/pull/68)).
 - The architecture document says again that the urn's transfer medium is still
   pending approval in the air-gapped requirements
