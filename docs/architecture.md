@@ -429,8 +429,9 @@ el padrón por banca de la mesa, firmados con su clave y cifrados para las urnas
 declaradas en el manifiesto. Si la urna anterior no puede hacer esa exportación, no hay
 reemplazo: la mesa sigue con la contingencia del reglamento y los discos de esa urna
 quedan en custodia. El medio de traspaso es una excepción al bloqueo de almacenamiento USB
-de la Tabla 1 del documento de la urna. Queda abierto si los votos de una urna que no pudo exportar se recuperan
-después: depende de si su disco tiene una clave de recuperación además del TPM.
+de la Tabla 1 del documento de la urna, y su aprobación en el documento de requerimientos
+air-gapped está pendiente. Queda abierto si los votos de una urna que no pudo exportar se
+recuperan después: depende de si su disco tiene una clave de recuperación además del TPM.
 
 **Papeles de la urna.** La urna imprime dos papeles que solo comparten el
 nombre de la elección (documento de la urna, sección 2.2). El papel de control (VVPAT) lleva la opción

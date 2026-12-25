@@ -72,6 +72,15 @@ if [ "$1" = api ]; then
       case "$*" in *"$f"*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac
     done
   fi
+  # FAKE_DELETE_LOST: the first delete is applied but its answer is lost, so the
+  # ones after it find no Release.
+  case " $* " in *" DELETE "*)
+    if [ -n "$FAKE_DELETE_LOST" ]; then
+      if [ "$(grep -c '^api -X DELETE ' "$GH_LOG")" = 1 ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
+      echo "gh: Not Found (HTTP 404)" >&2; exit 1
+    fi
+    ;;
+  esac
   # Deleting a Release by id, or publishing the draft (PATCH).
   case " $* " in *" DELETE "* | *" PATCH "*) exit 0 ;; esac
   # Creating the draft Release answers its id (--jq .id).
@@ -144,6 +153,10 @@ case "$2" in
     [ -n "$latest_tag" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
     echo "$latest_tag"
     ;;
+  */releases/[0-9]*)
+    # Reading one Release by id (--jq .draft): FAKE_DRAFT_STATE, true by default.
+    echo "${FAKE_DRAFT_STATE:-true}"
+    ;;
   */releases?per_page=100*)
     # FAKE_RELEASES_AFTER replaces the list once a Release has been created.
     list="$FAKE_RELEASES"
@@ -180,6 +193,12 @@ type scriptRun struct {
 	movedAfterPublish, offMain, withdrawn string
 	// failAfterPublish makes the lookups matching it fail once a draft was published.
 	failAfterPublish string
+	// draftState is what GitHub answers for the draft field of a Release read by
+	// id; empty means true.
+	draftState string
+	// deleteLost makes the first delete fail with a lost answer and the next
+	// ones answer 404.
+	deleteLost string
 	// viewError makes the Release lookup fail with this message; latest is the
 	// tag GitHub has as the latest Release before the script changes anything.
 	viewError, latest string
@@ -255,6 +274,8 @@ func runReleaseScript(t *testing.T, r scriptRun) (bool, []string) {
 		"FAKE_MOVED_AFTER_PUBLISH="+r.movedAfterPublish,
 		"FAKE_OFFMAIN="+r.offMain,
 		"FAKE_FAIL_AFTER_PUBLISH="+r.failAfterPublish,
+		"FAKE_DRAFT_STATE="+r.draftState,
+		"FAKE_DELETE_LOST="+r.deleteLost,
 		"FAKE_RELEASES="+r.releases,
 		"FAKE_RELEASES_AFTER="+r.releasesAfter,
 		"FAKE_TAGS="+r.tags,
@@ -819,6 +840,159 @@ func TestReleaseScriptUnpublishesWhenTheTagMovedAndCannotBeRead(t *testing.T) {
 		t.Fatal("release.sh succeeded, want a failure")
 	}
 	assertUnpublishedNotDeleted(t, calls)
+}
+
+// If the Release cannot be turned back into a draft, it is deleted by id after
+// three tries, so nothing unverified stays public.
+func TestReleaseScriptDeletesTheReleaseWhenItCannotBeTurnedBackIntoADraft(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, failAfterPublish: "commits/v" + mainVersion + " draft=true", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	assertUnpublishTriesThenDelete(t, calls, 1)
+	if !strings.Contains(out, "Could not verify v"+mainVersion+" after publishing; the Release was deleted and the tag kept") {
+		t.Fatalf("output = %q, want the error about the deleted Release", out)
+	}
+}
+
+// GitHub accepts the change but still shows the Release as published: that is
+// not a draft, so after three tries the Release is deleted by id.
+func TestReleaseScriptDeletesTheReleaseWhenGitHubStillShowsItPublished(t *testing.T) {
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, failAfterPublish: "commits/v" + mainVersion, draftState: "false"})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	assertUnpublishTriesThenDelete(t, calls, 1)
+}
+
+// If the Release can neither be turned back into a draft nor deleted, the script
+// fails saying that it is still public.
+func TestReleaseScriptReportsAReleaseItCouldNotUnpublishNorDelete(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, failAfterPublish: "commits/v" + mainVersion + " draft=true DELETE", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	assertUnpublishTriesThenDelete(t, calls, 3)
+	if !strings.Contains(out, "the Release could be neither turned back into a draft nor deleted: it may still be public") {
+		t.Fatalf("output = %q, want the error about the Release that is still public", out)
+	}
+}
+
+// assertUnpublishTriesThenDelete checks three tries to turn the Release back
+// into a draft, then the given number of DELETE calls for it by id, and that the
+// version of main is never marked as the latest.
+func assertUnpublishTriesThenDelete(t *testing.T, calls []string, deletes int) {
+	t.Helper()
+	if n := len(withPrefix(calls, "api -X PATCH repos/owner/repo/releases/4242 -F draft=true")); n != 3 {
+		t.Fatalf("gh calls = %q, want three tries to turn the Release back into a draft", calls)
+	}
+	if n := len(withPrefix(calls, "api -X DELETE repos/owner/repo/releases/4242")); n != deletes {
+		t.Fatalf("gh calls = %q, want %d DELETE of releases/4242", calls, deletes)
+	}
+	if e := withPrefix(calls, "release edit v"+mainVersion+" "); len(e) != 0 {
+		t.Fatalf("gh calls = %q, want no release edit of v%s", calls, mainVersion)
+	}
+}
+
+// In the back-fill pass, a failed check that the newest version is in main is
+// only a warning: the version of main is still published and marked latest.
+func TestReleaseScriptBackfillLatestCheckFailureDoesNotBlockMain(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{fail: "compare/v0.1.0...main", output: &out})
+	if !ok {
+		t.Fatalf("release.sh failed, want the version of main published: %s", out)
+	}
+	assertPublished(t, calls, "v"+mainVersion, pushedCommit)
+	if e := withPrefix(calls, "release edit v"+mainVersion+" "); len(e) != 1 {
+		t.Fatalf("gh calls = %q, want v%s marked latest", calls, mainVersion)
+	}
+	if !strings.Contains(out, "Could not check that v0.1.0 is in main; the back-fill pass leaves the latest as it is") {
+		t.Fatalf("output = %q, want the warning of the back-fill pass", out)
+	}
+}
+
+// With no pass of the version of main after it (VERSION is the back-filled
+// version), the failed check in the back-fill pass stops the script.
+func TestReleaseScriptBackfillLatestCheckFailureFailsWithoutAMainPass(t *testing.T) {
+	var out string
+	ok, _ := runReleaseScript(t, scriptRun{versionFile: versionFile(t, "0.1.0\n"), fail: "compare/v0.1.0...main", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if !strings.Contains(out, "Could not check that v0.1.0 is in main.") {
+		t.Fatalf("output = %q, want the error, since no pass follows", out)
+	}
+}
+
+// A tag that moved after publishing whose Release cannot be deleted: the Release
+// is turned back into a draft instead, so it does not stay public.
+func TestReleaseScriptUnpublishesWhenTheMovedTagReleaseCannotBeDeleted(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, movedAfterPublish: otherCommit, failAfterPublish: "DELETE", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if n := len(withPrefix(calls, "api -X DELETE repos/owner/repo/releases/4242")); n != 3 {
+		t.Fatalf("gh calls = %q, want three tries to delete releases/4242", calls)
+	}
+	if n := len(withPrefix(calls, "api -X PATCH repos/owner/repo/releases/4242 -F draft=true")); n != 1 {
+		t.Fatalf("gh calls = %q, want the Release turned back into a draft after the failed deletes", calls)
+	}
+	if !strings.Contains(out, "does not point at "+pushedCommit+" after publishing; the Release was turned back into a draft") {
+		t.Fatalf("output = %q, want the error about the Release turned back into a draft", out)
+	}
+}
+
+// A delete whose answer is lost is tried again, and the 404 of that retry counts
+// as deleted: the Release is not turned into a draft nor reported as public.
+func TestReleaseScriptCountsARepeatedDeleteAnswering404AsDone(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, movedAfterPublish: otherCommit, deleteLost: "1", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if n := len(withPrefix(calls, "api -X DELETE repos/owner/repo/releases/4242")); n != 2 {
+		t.Fatalf("gh calls = %q, want two tries to delete releases/4242", calls)
+	}
+	if n := len(withPrefix(calls, "api -X PATCH repos/owner/repo/releases/4242 -F draft=true")); n != 0 {
+		t.Fatalf("gh calls = %q, want no draft fallback for a Release that is gone", calls)
+	}
+	if !strings.Contains(out, "does not point at "+pushedCommit+" after publishing; the Release was deleted and the tag kept") {
+		t.Fatalf("output = %q, want the error about the deleted Release", out)
+	}
+}
+
+// A publish that fails may have been applied: the Release is deleted by id and
+// the script fails without checking the tag or touching Latest.
+func TestReleaseScriptDeletesTheReleaseWhenPublishingFails(t *testing.T) {
+	var out string
+	ok, calls := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, fail: "draft=false", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if n := len(withPrefix(calls, "api -X DELETE repos/owner/repo/releases/4242")); n != 1 {
+		t.Fatalf("gh calls = %q, want the Release deleted by id", calls)
+	}
+	if e := withPrefix(calls, "release edit v"+mainVersion+" "); len(e) != 0 {
+		t.Fatalf("gh calls = %q, want no release edit of v%s", calls, mainVersion)
+	}
+	if !strings.Contains(out, "Could not publish v"+mainVersion+"; the Release was deleted and the tag kept") {
+		t.Fatalf("output = %q, want the error about the failed publish", out)
+	}
+}
+
+// In the pass of the version of main, the same failed check stops the script.
+func TestReleaseScriptMainLatestCheckFailureFails(t *testing.T) {
+	var out string
+	ok, _ := runReleaseScript(t, scriptRun{releases: "v0.1.0", tags: backfillTag, fail: "compare/v" + mainVersion + "...main", output: &out})
+	if ok {
+		t.Fatal("release.sh succeeded, want a failure")
+	}
+	if !strings.Contains(out, "Could not check that v"+mainVersion+" is in main.") {
+		t.Fatalf("output = %q, want the error of the pass of the version of main", out)
+	}
 }
 
 // assertUnpublishedNotDeleted checks that the draft was published, then turned

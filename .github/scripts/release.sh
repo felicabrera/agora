@@ -15,7 +15,9 @@
 # if VERSION is the back-filled version that is an error, because that version
 # was withdrawn. BACKFILL_VERSION and BACKFILL_COMMIT are always set. The tag of
 # a withdrawn back-fill is not counted as a draft nor as a published version, so
-# it cannot stop a run and it can never become the latest.
+# it cannot stop a run and it can never become the latest. The flag only stops
+# the script from publishing the back-fill: a v0.1.0 Release that is already
+# public stays until it is deleted by hand (its tag kept).
 # Then the version in internal/version/VERSION on the pushed commit, with the same
 # steps. A version whose Release exists is left alone, and its tag must be in the
 # history of the pushed commit. A push that keeps the version does nothing.
@@ -27,12 +29,18 @@
 # the script fails, so nothing is published without being verified. Only then is
 # the draft published, and the tag is read once more; if it moved meanwhile, that
 # Release is deleted by its id too; if it cannot be read, that Release is turned
-# back into a draft by its id, to be checked by hand. The tag is always kept.
+# back into a draft by its id, to be checked by hand, and only a draft that GitHub
+# shows as such counts. A publish that fails, or a tag that moved, gets the
+# Release deleted by its id. Each way has three tries and falls back to the other
+# one, so nothing unverified stays public. The tag is always kept.
 #
 # Latest: a Release is always created and published with make_latest=false. Only
 # ensure_latest marks the latest, and only a version whose tag is in main (if the
 # newest published version has its tag outside main it is only a warning: the
-# latest is not changed and the publication goes on), after a Release is published and
+# latest is not changed and the publication goes on; in the back-fill pass, a
+# failed check of that is a warning too when the pass of the version of main
+# follows, so it never blocks that version, whose pass checks the latest again;
+# with no pass after it, it is an error), after a Release is published and
 # also when it already exists (a retried run): the newest published version is
 # made the latest if it is not. A newer latest (a vMAJOR.MINOR.PATCH tag) is
 # never demoted, and a retried run of an older version never takes Latest from a
@@ -44,7 +52,8 @@
 #     run completes it. For the back-fill the next push completes it as well; for
 #     the version of main it does not, because the tag names a commit other than
 #     the pushed one and the run fails on purpose.
-#   - a draft was left: any draft with a vMAJOR.MINOR.PATCH tag stops the run.
+#   - a draft was left: any draft with a vMAJOR.MINOR.PATCH tag stops the run
+#     (except the one of a withdrawn back-fill).
 #     The safe way out is to delete it and rerun the original run, which checks
 #     the tag again; publish it by hand only after checking that its tag names
 #     the commit of that Release: BACKFILL_COMMIT for the back-fill, the pushed
@@ -56,7 +65,8 @@
 # one unless it is withdrawn and the one of VERSION, are looked up before the
 # first pass): it has to be published or
 # deleted by hand. Any draft with a vMAJOR.MINOR.PATCH tag is an error too, even
-# of another version, so no old draft stays forgotten. If VERSION is the back-filled version, the back-fill is that
+# of another version, so no old draft stays forgotten (the draft of a withdrawn
+# back-fill is the one exception). If VERSION is the back-filled version, the back-fill is that
 # release and the second step is skipped; if the back-fill is withdrawn, it is an
 # error.
 #
@@ -178,7 +188,14 @@ ensure_latest() {
       break
     fi
     # Only a Release whose tag is in main can be the latest.
-    mainstatus="$(gh api "repos/$REPO/compare/v$highest...main" --jq .status)"
+    if ! mainstatus="$(gh api "repos/$REPO/compare/v$highest...main" --jq .status)"; then
+      if [ "${2:-main}" = backfill ] && [ "$main_pass_follows" = true ]; then
+        echo "::warning::Could not check that v$highest is in main; the back-fill pass leaves the latest as it is and the pass of the version of main checks it again."
+        return 0
+      fi
+      echo "::error::Could not check that v$highest is in main."
+      exit 1
+    fi
     case "$mainstatus" in
       identical | ahead) ;;
       *)
@@ -239,7 +256,7 @@ release() {
       esac
     fi
     echo "::notice::$tag is already published."
-    ensure_latest "$version"
+    ensure_latest "$version" "$kind"
     return 0
   fi
 
@@ -299,33 +316,80 @@ release() {
     echo "::error::$tag does not point at $commit; the draft Release was deleted and the tag kept."
     exit 1
   fi
+  # A publish that fails may or may not have been applied, so the Release is
+  # taken out by id either way and the script fails; the tag is kept.
   echo "Publishing the Release of $tag."
-  gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=false -f make_latest=false > /dev/null
+  if ! gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=false -f make_latest=false > /dev/null; then
+    withdraw_release "$tag" "$commit" "$release_id" delete "Could not publish $tag"
+    exit 1
+  fi
 
   # Read it again once published. A tag moved in between makes the Release
   # describe another commit, so it is deleted by id and the tag kept. If the tag
   # cannot be read the check could not be made: nothing says the Release is wrong,
   # so it is not deleted, but it is turned back into a draft by id, so nothing
   # unverified stays public. That draft stops the next runs until it is checked
-  # and published or deleted by hand.
+  # and published or deleted by hand. If it cannot be turned back into a draft,
+  # it is deleted by id.
   if ! bound="$(gh api "repos/$REPO/commits/$tag" --jq .sha)"; then
-    if gh api -X PATCH "repos/$REPO/releases/$release_id" -F draft=true > /dev/null; then
-      echo "::error::Could not verify $tag after publishing; the Release was turned back into a draft and the tag kept. Check that $tag points at $commit, then publish or delete the draft."
-    else
-      echo "::error::Could not verify $tag after publishing, nor turn its Release back into a draft; check that $tag points at $commit."
-    fi
+    withdraw_release "$tag" "$commit" "$release_id" draft "Could not verify $tag after publishing"
     exit 1
   fi
   if [ "$bound" != "$commit" ]; then
-    gh api -X DELETE "repos/$REPO/releases/$release_id" > /dev/null
-    echo "::error::$tag does not point at $commit after publishing; the Release was deleted and the tag kept."
+    withdraw_release "$tag" "$commit" "$release_id" delete "$tag does not point at $commit after publishing"
     exit 1
   fi
   echo "::notice::Published $tag on $commit."
 
   # The Release is created not latest. Whatever the order of the runs, the newest
   # published version ends up as the latest, and nothing else marks it.
-  ensure_latest "$version"
+  ensure_latest "$version" "$kind"
+}
+
+# withdraw_release TAG COMMIT ID FIRST WHY: takes a Release that could not be
+# confirmed out of view, by id, and keeps the tag. FIRST says what is tried first:
+# "draft" turns it back into a draft (when nothing says it is wrong, so it can be
+# checked by hand), "delete" deletes it (when it is wrong, or its state is not
+# known). The other way is the fallback. A draft counts only once GitHub shows it
+# as a draft, and a delete answered with HTTP 404 counts as done. Each way gets
+# up to three tries.
+try_draft() {
+  local state
+  for _ in 1 2 3; do
+    if gh api -X PATCH "repos/$REPO/releases/$1" -F draft=true > /dev/null \
+       && state="$(gh api "repos/$REPO/releases/$1" --jq .draft)" && [ "$state" = true ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+try_delete() {
+  local out
+  for _ in 1 2 3; do
+    if out="$(gh api -X DELETE "repos/$REPO/releases/$1" 2>&1)"; then
+      return 0
+    fi
+    # A 404 means the Release is already gone: an earlier try deleted it and
+    # its answer was lost.
+    case "$out" in
+      *"HTTP 404"*) return 0 ;;
+    esac
+    printf '%s\n' "$out" >&2
+  done
+  return 1
+}
+withdraw_release() {
+  local tag="$1" commit="$2" id="$3" first="$4" why="$5" done_as=""
+  if [ "$first" = draft ]; then
+    if try_draft "$id"; then done_as=draft; elif try_delete "$id"; then done_as=deleted; fi
+  else
+    if try_delete "$id"; then done_as=deleted; elif try_draft "$id"; then done_as=draft; fi
+  fi
+  case "$done_as" in
+    draft) echo "::error::$why; the Release was turned back into a draft and the tag kept. Check that $tag points at $commit, then publish or delete the draft." ;;
+    deleted) echo "::error::$why; the Release was deleted and the tag kept. Check that $tag points at $commit, then rerun." ;;
+    *) echo "::error::$why, and the Release could be neither turned back into a draft nor deleted: it may still be public. Delete it by hand, check that $tag points at $commit, then rerun." ;;
+  esac
 }
 
 # A draft is found before anything is published or marked as the latest, so the
@@ -364,14 +428,19 @@ if [ "$withdrawn" = false ]; then
 fi
 refuse_draft "$version"
 
+# When VERSION is the back-filled version, that release is the back-fill: a
+# second pass would read its tag on another commit and fail every push.
+main_pass_follows=true
+if [ "$withdrawn" = false ] && [ "$version" = "$BACKFILL_VERSION" ]; then
+  main_pass_follows=false
+fi
+
 if [ "$withdrawn" = false ]; then
   release backfill "$BACKFILL_VERSION" "$BACKFILL_COMMIT"
 else
   echo "::notice::The back-fill is withdrawn (BACKFILL_WITHDRAWN=true)."
 fi
-# When VERSION is the back-filled version, that release is the back-fill: a
-# second pass would read its tag on another commit and fail every push.
-if [ "$withdrawn" = false ] && [ "$version" = "$BACKFILL_VERSION" ]; then
+if [ "$main_pass_follows" = false ]; then
   echo "::notice::VERSION is the back-filled version; nothing else to release."
 else
   release main "$version" "$PUSHED_COMMIT"
