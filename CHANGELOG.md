@@ -39,6 +39,9 @@ checks it.
 - The `codeql.yml` workflow pins its actions by SHA, runs the security-extended
   queries and keeps default setup's job names and categories
   ([#50](https://github.com/felicabrera/agora/pull/50)).
+- The `codeql.yml` workflow moves `init` and `analyze` to `github/codeql-action`
+  4.39.7, and Dependabot groups `github/codeql-action` so its parts are updated
+  together ([#74](https://github.com/felicabrera/agora/pull/74)).
 
 ### Fixed
 
