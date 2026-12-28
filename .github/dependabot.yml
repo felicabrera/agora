@@ -26,6 +26,12 @@ updates:
     cooldown:
       default-days: 7
     labels: ["dependencies", "ci"]
+    # github/codeql-action is published as init, analyze and upload-sarif, and
+    # they must move together: a pull request that bumps only one of them leaves
+    # CodeQL with mismatched halves and fails.
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action*"]
     commit-message:
       prefix: "chore(ci)"
 
