@@ -13,6 +13,15 @@ checks it.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
+### Changed
+
+- CI: `securego/gosec` 2.31.0 in the `go-ci` workflow
+  ([#75](https://github.com/felicabrera/agora/pull/75)).
+
+## [0.4.0] - 2026-12-28
+
 ### Added
 
 - `internal/election.Decryption`, the rule that makes a result publishable: it
@@ -189,7 +198,9 @@ First versioned release: what `main` runs in production on 2026-12-14.
 - Go 1.26.12 for GO-2026-7052
   ([#35](https://github.com/felicabrera/agora/pull/35)).
 
-[Unreleased]: https://github.com/felicabrera/agora/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/felicabrera/agora/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/felicabrera/agora/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/felicabrera/agora/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/felicabrera/agora/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/felicabrera/agora/compare/f17636e...v0.2.0
 [0.1.0]: https://github.com/felicabrera/agora/tree/f17636e7d7473b53a369ae7c51d21bbd1c29624f
