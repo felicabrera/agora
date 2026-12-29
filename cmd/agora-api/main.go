@@ -1,9 +1,10 @@
 // Command agora-api is the ÁGORA election API server.
 //
-// At this stage it is the service skeleton and nothing more: configuration,
-// structured logging, a health endpoint, timeouts and graceful shutdown. The
-// election, ballot submission and tally endpoints are the work of the MVP phase
-// and belong on top of this, not inside it.
+// At this stage it is the service skeleton and the first step of voting with the
+// identity card: configuration, structured logging, a health endpoint, the card
+// challenge (docs/cedula.md), timeouts and graceful shutdown. The election,
+// ballot submission and tally endpoints are the work of the MVP phase and belong
+// on top of this, not inside it.
 //
 // The pieces that are here rather than deferred are the ones that are painful to
 // retrofit: a server without ReadHeaderTimeout is a slowloris target, and a
@@ -22,6 +23,7 @@ import (
 	"path"
 	"syscall"
 
+	"github.com/felicabrera/agora/internal/cedula"
 	"github.com/felicabrera/agora/internal/config"
 	"github.com/felicabrera/agora/internal/version"
 )
@@ -42,16 +44,20 @@ func run() error {
 	build := version.Read()
 	logger.Info("starting agora-api", "addr", cfg.Addr, "build", build.String())
 
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           routes(logger),
-		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
-	}
-
 	// Shut down on SIGINT/SIGTERM, giving in-flight requests a bounded window to
 	// finish rather than cutting them off.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	card, err := startCedula(ctx, cfg.Cedula, logger)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           routes(logger, card),
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -90,7 +96,9 @@ type healthResponse struct {
 	Commit    string `json:"commit"`
 }
 
-func routes(logger *slog.Logger) http.Handler {
+// routes serves the API. card is nil while authentication with the identity
+// card is not configured, and then its routes do not exist.
+func routes(logger *slog.Logger, card *cedula.Service) http.Handler {
 	mux := http.NewServeMux()
 	health := func(w http.ResponseWriter, _ *http.Request) {
 		// Public, not String: the response leaves the host, and the Go version
@@ -107,6 +115,9 @@ func routes(logger *slog.Logger) http.Handler {
 	// /health stays for /api/health and anything already polling it.
 	mux.HandleFunc("GET /v1/health", health)
 	mux.HandleFunc("GET /health", health)
+	if card != nil {
+		mux.HandleFunc("POST /v1/elections/{election}/cedula/challenge", challengeHandler(logger, card))
+	}
 	// Every other path and method is a 404, so a typo or a route that does not
 	// exist yet is never mistaken for a working endpoint.
 	notFound := func(w http.ResponseWriter, _ *http.Request) {
