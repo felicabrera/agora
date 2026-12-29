@@ -140,7 +140,8 @@ func (s *Service) Authenticate(client netip.Addr, a Answer) (Holder, error) {
 	if err != nil {
 		return Holder{}, err
 	}
-	reserved, err := s.challenges.redeem(o, now)
+	// The checks above take time: read the clock again for the single use.
+	reserved, err := s.challenges.redeem(o, s.now())
 	if err != nil {
 		return Holder{}, err
 	}

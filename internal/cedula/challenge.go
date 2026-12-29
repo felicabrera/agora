@@ -134,6 +134,9 @@ func (c *challenges) release(o opened, id uint64) {
 // redeem uses the challenge up. Only the first call for a nonce succeeds, and
 // it gets the number that release needs to give the challenge back.
 func (c *challenges) redeem(o opened, now time.Time) (uint64, error) {
+	if now.After(o.expires) {
+		return 0, ErrChallenge
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if now.Sub(c.pruned) >= Window {

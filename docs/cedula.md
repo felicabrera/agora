@@ -63,10 +63,10 @@ En este orden, y se detiene en el primer fallo:
    autenticación de cliente.
 4. No figura en la lista de revocación.
 5. El certificado del titular permite firma digital y autenticación de cliente.
-6. El desafío no se usó antes.
-7. El `serialNumber` del titular es `DNI` seguido del número de cédula, sin puntos ni
+6. El `serialNumber` del titular es `DNI` seguido del número de cédula, sin puntos ni
    guion (Política de Certificación de Persona Física de la UCE, 3.1.1.1). Los
    certificados emitidos con pasaporte se rechazan.
+7. El desafío no se usó antes.
 
 ## Qué guarda
 

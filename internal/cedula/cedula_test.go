@@ -306,6 +306,20 @@ func TestReleaseOnlyGivesBackItsOwnReservation(t *testing.T) {
 	}
 }
 
+func TestRedeemRefusesAnExpiredChallenge(t *testing.T) {
+	c, err := newChallenges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := opened{nonce: "n", expires: testNow}
+	if _, err := c.redeem(o, testNow.Add(time.Second)); !errors.Is(err, ErrChallenge) {
+		t.Fatalf("expired: got %v", err)
+	}
+	if _, err := c.redeem(o, testNow); err != nil {
+		t.Fatalf("at the end of the window: %v", err)
+	}
+}
+
 func TestAuthorityWithoutClientAuthentication(t *testing.T) {
 	testKeys(t)
 	rootTmpl := authority("Test ACRN", 1)
