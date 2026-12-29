@@ -59,10 +59,10 @@ En este orden, y se detiene en el primer fallo:
 1. El servidor emitió ese desafío y no venció.
 2. La firma corresponde a la clave pública del certificado (RSA de 2048 bits o más).
 3. El certificado fue emitido por la autoridad del Ministerio del Interior configurada,
-   que encadena hasta la raíz configurada, y todos están vigentes.
-4. No figura en la lista de revocación.
-5. Permite firma digital y autenticación de cliente, y la cadena entera permite
+   que encadena hasta la raíz configurada, todos están vigentes y toda la cadena permite
    autenticación de cliente.
+4. No figura en la lista de revocación.
+5. El certificado del titular permite firma digital y autenticación de cliente.
 6. El desafío no se usó antes.
 7. El `serialNumber` del titular es `DNI` seguido del número de cédula, sin puntos ni
    guion (Política de Certificación de Persona Física de la UCE, 3.1.1.1). Los

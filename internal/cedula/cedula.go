@@ -140,7 +140,8 @@ func (s *Service) Authenticate(client netip.Addr, a Answer) (Holder, error) {
 	if err != nil {
 		return Holder{}, err
 	}
-	if err := s.challenges.redeem(o, now); err != nil {
+	reserved, err := s.challenges.redeem(o, now)
+	if err != nil {
 		return Holder{}, err
 	}
 	mac := hmac.New(sha256.New, s.holderKey[:])
@@ -148,7 +149,7 @@ func (s *Service) Authenticate(client netip.Addr, a Answer) (Holder, error) {
 	if !s.holders.allow(string(mac.Sum(nil)), now) {
 		// A refusal must not use the challenge up, so the holder can answer it
 		// again once the window allows.
-		s.challenges.release(o)
+		s.challenges.release(o, reserved)
 		return Holder{}, ErrTooManyAttempts
 	}
 	return Holder{Election: o.election, Document: number}, nil

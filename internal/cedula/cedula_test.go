@@ -280,6 +280,32 @@ func TestHolderLimitKeepsTheChallenge(t *testing.T) {
 	}
 }
 
+func TestReleaseOnlyGivesBackItsOwnReservation(t *testing.T) {
+	c, err := newChallenges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := opened{nonce: "n", expires: testNow.Add(Window)}
+	first, err := c.redeem(o, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pruned after expiry, then used again by another call.
+	later := testNow.Add(3*Window + time.Second)
+	second, err := c.redeem(o, later)
+	if err != nil {
+		t.Fatalf("after pruning: %v", err)
+	}
+	c.release(o, first)
+	if _, err := c.redeem(o, later); !errors.Is(err, ErrChallenge) {
+		t.Fatalf("a stale release gave back the newer reservation: %v", err)
+	}
+	c.release(o, second)
+	if _, err := c.redeem(o, later); err != nil {
+		t.Fatalf("release of its own reservation: %v", err)
+	}
+}
+
 func TestAuthorityWithoutClientAuthentication(t *testing.T) {
 	testKeys(t)
 	rootTmpl := authority("Test ACRN", 1)

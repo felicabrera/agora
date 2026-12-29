@@ -57,12 +57,13 @@ type challenges struct {
 	random io.Reader
 
 	mu     sync.Mutex
-	used   map[string]time.Time // nonce -> when its challenge expires
+	used   map[string]reservation // nonce -> its use
+	serial uint64                 // numbers the reservations
 	pruned time.Time
 }
 
 func newChallenges() (*challenges, error) {
-	c := &challenges{random: rand.Reader, used: map[string]time.Time{}}
+	c := &challenges{random: rand.Reader, used: map[string]reservation{}}
 	if _, err := io.ReadFull(c.random, c.key[:]); err != nil {
 		return nil, fmt.Errorf("cedula: drawing the challenge key: %w", err)
 	}
@@ -112,30 +113,42 @@ func (c *challenges) open(message, seal []byte, now time.Time) (opened, error) {
 	return opened{election: string(m[1]), nonce: string(m[3]), expires: issued.Add(Window)}, nil
 }
 
-// release gives back a challenge that redeem used up, for an answer that was
-// refused afterwards.
-func (c *challenges) release(o opened) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.used, o.nonce)
+// reservation is the use of one nonce: when its challenge expires and which
+// call made it, so that a call can give back only its own.
+type reservation struct {
+	expires time.Time
+	id      uint64
 }
 
-// redeem uses the challenge up. Only the first call for a nonce succeeds.
-func (c *challenges) redeem(o opened, now time.Time) error {
+// release gives back a challenge that redeem used up, for an answer that was
+// refused afterwards. It does nothing if the entry is no longer the one the
+// call made, as when it was pruned and the nonce used again.
+func (c *challenges) release(o opened, id uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r, ok := c.used[o.nonce]; ok && r.id == id {
+		delete(c.used, o.nonce)
+	}
+}
+
+// redeem uses the challenge up. Only the first call for a nonce succeeds, and
+// it gets the number that release needs to give the challenge back.
+func (c *challenges) redeem(o opened, now time.Time) (uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if now.Sub(c.pruned) >= Window {
 		// One more window of margin, in case the clock is stepped back.
-		for nonce, expires := range c.used {
-			if now.After(expires.Add(Window)) {
+		for nonce, r := range c.used {
+			if now.After(r.expires.Add(Window)) {
 				delete(c.used, nonce)
 			}
 		}
 		c.pruned = now
 	}
 	if _, ok := c.used[o.nonce]; ok {
-		return ErrChallenge
+		return 0, ErrChallenge
 	}
-	c.used[o.nonce] = o.expires
-	return nil
+	c.serial++
+	c.used[o.nonce] = reservation{expires: o.expires, id: c.serial}
+	return c.serial, nil
 }
