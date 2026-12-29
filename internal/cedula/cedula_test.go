@@ -256,6 +256,53 @@ func TestLimitPerHolder(t *testing.T) {
 	}
 }
 
+func TestHolderLimitKeepsTheChallenge(t *testing.T) {
+	f := newFixture(t)
+	cert := f.pki.card(t, nil)
+	for range proofsPerHolder {
+		if _, err := f.service.Authenticate(testClient, f.answer(t, cert)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A challenge issued late in the window, answered over the limit.
+	f.clock = f.clock.Add(limitWindow - 30*time.Second)
+	a := f.answer(t, cert)
+	if _, err := f.service.Authenticate(testClient, a); !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("over the limit: got %v", err)
+	}
+	// The window has passed and the challenge is still valid: it was not used up.
+	f.clock = f.clock.Add(30 * time.Second)
+	if _, err := f.service.Authenticate(testClient, a); err != nil {
+		t.Fatalf("retry of the refused answer: %v", err)
+	}
+	if _, err := f.service.Authenticate(testClient, a); !errors.Is(err, ErrChallenge) {
+		t.Fatalf("second use: got %v", err)
+	}
+}
+
+func TestAuthorityWithoutClientAuthentication(t *testing.T) {
+	testKeys(t)
+	rootTmpl := authority("Test ACRN", 1)
+	root := makeCert(t, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
+	issuerTmpl := authority("Test Ministerio", 2)
+	issuerTmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}
+	issuer := makeCert(t, issuerTmpl, root, &issuerKey.PublicKey, rootKey)
+	p := testPKI{anchors: Anchors{Root: root, Issuer: issuer}}
+	s, err := NewService(p.anchors, &fakeRevocation{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return testNow }
+	c, err := s.Challenge(testElection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Answer{Message: c.Message, Seal: c.Seal, Certificate: p.card(t, nil), Signature: sign(t, holder, c.Message)}
+	if _, err := s.Authenticate(testClient, a); !errors.Is(err, ErrRejected) {
+		t.Fatalf("an authority that excludes client authentication: got %v", err)
+	}
+}
+
 func TestLimitPerClient(t *testing.T) {
 	f := newFixture(t)
 	for range attemptsPerClient {

@@ -98,8 +98,9 @@ func (v verifier) chain(cert *x509.Certificate, now time.Time) error {
 		Roots:         roots,
 		Intermediates: intermediates,
 		CurrentTime:   now,
-		// The holder certificate's own usage is checked later.
-		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+		// Client authentication is required of the whole chain, as for
+		// crypto/x509 on the server side of a TLS client certificate.
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	})
 	if err != nil {
 		var invalid x509.CertificateInvalidError

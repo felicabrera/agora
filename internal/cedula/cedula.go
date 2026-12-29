@@ -146,6 +146,9 @@ func (s *Service) Authenticate(client netip.Addr, a Answer) (Holder, error) {
 	mac := hmac.New(sha256.New, s.holderKey[:])
 	mac.Write([]byte(number))
 	if !s.holders.allow(string(mac.Sum(nil)), now) {
+		// A refusal must not use the challenge up, so the holder can answer it
+		// again once the window allows.
+		s.challenges.release(o)
 		return Holder{}, ErrTooManyAttempts
 	}
 	return Holder{Election: o.election, Document: number}, nil

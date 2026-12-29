@@ -112,6 +112,14 @@ func (c *challenges) open(message, seal []byte, now time.Time) (opened, error) {
 	return opened{election: string(m[1]), nonce: string(m[3]), expires: issued.Add(Window)}, nil
 }
 
+// release gives back a challenge that redeem used up, for an answer that was
+// refused afterwards.
+func (c *challenges) release(o opened) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.used, o.nonce)
+}
+
 // redeem uses the challenge up. Only the first call for a nonce succeeds.
 func (c *challenges) redeem(o opened, now time.Time) error {
 	c.mu.Lock()

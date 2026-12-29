@@ -56,6 +56,8 @@ type listOptions struct {
 	nextUpdate time.Time
 	revoked    []int64
 	extensions []pkix.Extension
+	// entryExtensions go on every revoked entry.
+	entryExtensions []pkix.Extension
 }
 
 func (p testPKI) list(t *testing.T, o listOptions) []byte {
@@ -71,7 +73,7 @@ func (p testPKI) list(t *testing.T, o listOptions) []byte {
 	}
 	var entries []x509.RevocationListEntry
 	for _, s := range o.revoked {
-		entries = append(entries, x509.RevocationListEntry{SerialNumber: big.NewInt(s), RevocationTime: o.thisUpdate})
+		entries = append(entries, x509.RevocationListEntry{SerialNumber: big.NewInt(s), RevocationTime: o.thisUpdate, ExtraExtensions: o.entryExtensions})
 	}
 	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
 		Number:                    big.NewInt(o.number),
@@ -170,6 +172,14 @@ func TestCRLCacheKeepsTheListWhenARefreshFails(t *testing.T) {
 		"from the future": p.list(t, listOptions{
 			number: 6, thisUpdate: testNow.Add(time.Hour),
 		}),
+		// issuingDistributionPoint limited to CA certificates: holders are not covered.
+		"critical extension": p.list(t, listOptions{number: 6, extensions: []pkix.Extension{{
+			Id: asn1.ObjectIdentifier{2, 5, 29, 28}, Critical: true, Value: []byte{0x30, 0x03, 0x81, 0x01, 0xff},
+		}}}),
+		// certificateIssuer: the entry may belong to another authority.
+		"critical entry extension": p.list(t, listOptions{number: 6, revoked: []int64{9}, entryExtensions: []pkix.Extension{{
+			Id: asn1.ObjectIdentifier{2, 5, 29, 29}, Critical: true, Value: []byte{0x30, 0x00},
+		}}}),
 		"delta": p.list(t, listOptions{number: 6, extensions: []pkix.Extension{{
 			Id: asn1.ObjectIdentifier{2, 5, 29, 27}, Critical: true, Value: []byte{2, 1, 1},
 		}}}),
@@ -243,6 +253,11 @@ func TestCRLCacheNextRefresh(t *testing.T) {
 	c.current = &revocationList{nextUpdate: testNow.Add(30 * time.Minute)}
 	if got := c.untilNext(refreshEvery); got != 30*time.Minute {
 		t.Errorf("list about to expire: %v", got)
+	}
+	// With less than retryEvery left, the wait does not outlast the list.
+	c.current = &revocationList{nextUpdate: testNow.Add(time.Minute)}
+	if got := c.untilNext(refreshEvery); got != time.Minute {
+		t.Errorf("list one minute from expiring: %v", got)
 	}
 	c.current = &revocationList{nextUpdate: testNow.Add(-time.Hour)}
 	if got := c.untilNext(refreshEvery); got != retryEvery {

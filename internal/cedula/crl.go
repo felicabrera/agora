@@ -99,7 +99,14 @@ func (c *CRLCache) untilNext(wait time.Duration) time.Duration {
 	if c.current == nil {
 		return min(wait, retryEvery)
 	}
-	return min(wait, max(c.current.nextUpdate.Sub(c.now()), retryEvery))
+	// While the list is current, never wait past its end: Revoked refuses once
+	// it has expired, and so does the challenge. After that, retry at the
+	// ordinary pace.
+	remaining := c.current.nextUpdate.Sub(c.now())
+	if remaining <= 0 {
+		return min(wait, retryEvery)
+	}
+	return min(wait, remaining)
 }
 
 // Refresh downloads the list once and, if it is acceptable, starts using it.
@@ -183,6 +190,18 @@ func (c *CRLCache) parse(b []byte) (*revocationList, error) {
 	for _, e := range l.Extensions {
 		if e.Id.Equal(deltaIndicator) {
 			return nil, errors.New("cedula: a delta revocation list is not enough")
+		}
+		// A critical extension this code does not apply may limit what the
+		// list covers, and a missing entry would then prove nothing.
+		if e.Critical {
+			return nil, fmt.Errorf("cedula: the revocation list has a critical extension that is not supported (%s)", e.Id)
+		}
+	}
+	for _, e := range l.RevokedCertificateEntries {
+		for _, x := range e.Extensions {
+			if x.Critical {
+				return nil, fmt.Errorf("cedula: a revocation list entry has a critical extension that is not supported (%s)", x.Id)
+			}
 		}
 	}
 	now := c.now()

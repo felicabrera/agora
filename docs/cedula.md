@@ -61,7 +61,8 @@ En este orden, y se detiene en el primer fallo:
 3. El certificado fue emitido por la autoridad del Ministerio del Interior configurada,
    que encadena hasta la raíz configurada, y todos están vigentes.
 4. No figura en la lista de revocación.
-5. Permite firma digital y autenticación de cliente.
+5. Permite firma digital y autenticación de cliente, y la cadena entera permite
+   autenticación de cliente.
 6. El desafío no se usó antes.
 7. El `serialNumber` del titular es `DNI` seguido del número de cédula, sin puntos ni
    guion (Política de Certificación de Persona Física de la UCE, 3.1.1.1). Los
@@ -71,8 +72,12 @@ En este orden, y se detiene en el primer fallo:
 
 Nada de la cédula. El certificado, la firma y el número de cédula viven en memoria
 mientras dura el pedido y no se escriben en los logs. En memoria queda, mientras el
-desafío no venció, el nonce de cada desafío ya respondido, y durante 10 minutos un
-contador por titular bajo un HMAC del número con una clave que muere con el proceso.
+desafío no venció, el nonce de cada desafío ya respondido, y un contador por titular bajo
+un HMAC del número con una clave que muere con el proceso. Ninguno de los dos se borra
+justo al vencer: el contador deja de contar a los 10 minutos, pero su entrada se descarta
+recién cuando llega una clave nueva y la tabla está llena, y los nonces usados se podan
+en una respuesta posterior, pasada una ventana más del desafío. Pueden quedar en memoria
+hasta que el proceso termine, y nunca guardan nada de la cédula.
 
 ## Decisiones
 
@@ -89,6 +94,8 @@ contador por titular bajo un HMAC del número con una clave que muere con el pro
   cualquiera con el certificado público de otra persona podría dejarla sin votar.
 - **Revocación.** La lista se descarga al arrancar y cada 2 horas, que es el plazo en el
   que la autoridad publica una revocación, pidiendo solo si cambió. Se usa solo si la
-  firmó la autoridad configurada, es completa y está vigente. Si una descarga falla se
+  firmó la autoridad configurada, es completa, está vigente y no tiene extensiones
+  críticas que este código no aplique (una lista que limita lo que cubre no prueba que un
+  certificado no esté revocado). Si una descarga falla se
   sigue usando la anterior hasta su próxima actualización, una más vieja nunca reemplaza
   a una más nueva, y sin una lista vigente no se acepta ninguna cédula.
