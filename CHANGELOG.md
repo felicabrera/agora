@@ -15,6 +15,12 @@ checks it.
 
 ### Added
 
+- Authentication with the Uruguayan identity card for remote voting
+  (`internal/cedula`): the `AGORA-AUTH/v1` challenge and its endpoint, and the
+  verification of the signature, the certificate chain to the national root,
+  validity, the revocation list and key usage, with attempt limits and nothing
+  from the card stored. Off until the authority certificates are configured
+  ([#78](https://github.com/felicabrera/agora/pull/78)).
 - `internal/election.Decryption`, the rule that makes a result publishable: it
   pins the aggregate by its hash, takes one submission of partial decryptions
   per authority and publishes only through `threshold.Combine` with at least t

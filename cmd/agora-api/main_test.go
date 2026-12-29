@@ -15,7 +15,7 @@ import (
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(routes(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	srv := httptest.NewServer(routes(slog.New(slog.NewTextHandler(io.Discard, nil)), nil))
 	t.Cleanup(srv.Close)
 	return srv
 }

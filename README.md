@@ -28,7 +28,8 @@ En desarrollo. El repositorio contiene:
 | `crypto/ballot` | Papeleta cifrada y su serialización canónica |
 | `internal/election` | Manifiesto canónico, `election_id` y regla de publicación del resultado |
 | `internal/ceremony` | Ceremonia de claves con dealer y reparto verificado |
-| `cmd/agora-api` | Servidor: configuración, logging, `/v1/health`, apagado ordenado |
+| `internal/cedula` | Autenticación con la cédula: desafío, firma, cadena, revocación y límites ([docs/cedula.md](docs/cedula.md)) |
+| `cmd/agora-api` | Servidor: configuración, logging, `/v1/health`, desafío de la cédula, apagado ordenado |
 | `cmd/agorakit` | CLI de operador: `version`, `keygen`, `ceremony` |
 
 ## Relación con ÁBACO
@@ -114,6 +115,7 @@ cmd/agorakit/        # CLI de operador
 internal/config/     # configuración por entorno
 internal/election/   # manifiesto canónico, election_id y regla de publicación del resultado
 internal/ceremony/   # ceremonia de claves
+internal/cedula/     # autenticación con la cédula
 internal/version/    # información de build estampada por el toolchain
 ```
 
