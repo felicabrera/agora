@@ -36,6 +36,9 @@ checks it.
 
 ### Changed
 
+- The pull request template checks crypto portability and architecture decisions,
+  and the README explains how to contribute and promote releases to `main`
+  ([#38](https://github.com/felicabrera/agora/pull/38)).
 - Documentation and issue templates revised to match the current code
   ([#67](https://github.com/felicabrera/agora/pull/67)).
 - Architecture decision 7 describes the two papers the voting machine prints:

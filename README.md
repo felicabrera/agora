@@ -202,9 +202,7 @@ El merge local registra el `main` actual como ancestro de la rama temporal y con
 el contenido de `development`. Una vez que el bloque termine correctamente, usá
 `git diff origin/main...HEAD` para comprobar la versión esperada y verificar que se
 conserve el historial del changelog. Publicá la rama con `git push -u origin HEAD`
-y abrí el PR de esa rama hacia `main` para integrarlo por squash. El merge local
-de `main` en la rama de promoción se usó en el
-[PR #77](https://github.com/felicabrera/agora/pull/77).
+y abrí el PR de esa rama hacia `main` para integrarlo por squash.
 
 ## Seguridad
 
