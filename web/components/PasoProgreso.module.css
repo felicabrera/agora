@@ -1,0 +1,22 @@
+.progreso { min-width: 0; }
+.lista { display: flex; gap: var(--espacio-2); list-style: none; padding: 0; margin: 0; }
+.paso {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: var(--progreso-altura);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radio-chip);
+  border: var(--progreso-borde-ancho) solid var(--borde-control);
+  background: var(--fondo);
+  color: var(--texto-secundario);
+  font-family: var(--fuente-codigo);
+  font-size: var(--progreso-texto);
+  line-height: var(--progreso-linea);
+}
+.completado { border-color: var(--accion); background: var(--accion); color: var(--texto-accion); }
+.actual { border: var(--progreso-borde-actual) solid var(--foco); color: var(--texto); }
+.leyenda { margin: var(--espacio-2) 0 0; font-size: var(--progreso-texto); line-height: var(--progreso-linea); color: var(--texto-secundario); }
+@media (forced-colors: active) { .actual { border-style: double; } .completado { border-style: solid; } }
