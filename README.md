@@ -164,7 +164,8 @@ en `internal/version/VERSION` y `CITATION.cff`, junto con su entrada en `CHANGEL
 mediante un PR a `development`. Cuando esos cambios estén integrados, creá la rama
 temporal de promoción desde `development`.
 
-Ejecutá este bloque en Bash. Si falla algún comando, el bloque se detiene.
+Ejecutá este bloque en Bash con el árbol de trabajo limpio. Si falla algún comando,
+el bloque se detiene.
 
 ```bash
 (
@@ -180,6 +181,20 @@ Ejecutá este bloque en Bash. Si falla algún comando, el bloque se detiene.
   git merge --no-ff --no-edit -s ours origin/main
 )
 ```
+
+Si falla `git merge` después de crear la rama temporal, usá `git status` para confirmar
+que estás en esa rama y ver si hay un merge en curso. Si lo hay, ejecutá `git merge --abort`
+antes de continuar. Corregí la causa del fallo y, con el árbol de trabajo limpio, salí de
+la rama temporal y borrala con `git branch -d`. Este ejemplo usa la versión `0.5.0`.
+
+```bash
+git switch --detach origin/development &&
+  git branch -d chore/promote-v0.5.0
+```
+
+Usá el nombre de la rama temporal que acabás de crear. Si Git rechaza el borrado,
+revisá los commits de la rama antes de continuar. Cuando se borre la rama, volvé a
+ejecutar el bloque de promoción.
 
 El merge local registra el `main` actual como ancestro de la rama temporal y conserva
 el contenido de `development`. Una vez que el bloque termine correctamente, usá
