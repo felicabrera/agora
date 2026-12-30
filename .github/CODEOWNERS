@@ -1,14 +1,8 @@
 # CODEOWNERS for ÁGORA
 #
 # The `protect-def-branches` ruleset has `require_code_owner_review` enabled, so
-# every path listed here requires approval from at least one of its owners
-# before merging. Since a PR author cannot approve their own PR, having all
-# three team members as owners guarantees there are always two possible
-# reviewers for any change.
-#
-# All three members are owners on equal terms across the whole repository. The
-# paths below do not restrict ownership. They are listed explicitly to mark
-# where the impact of a mistake is highest and review needs to be stricter.
+# every path listed here requires approval from at least one of its owners before
+# merging. The paths below mark where the impact of a mistake is highest.
 
 # Default owners for the whole repository.
 *                       @felicabrera @Stefano936 @Luciavazquez01

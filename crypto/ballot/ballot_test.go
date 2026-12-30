@@ -1,0 +1,473 @@
+package ballot
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/felicabrera/agora/crypto/elgamal"
+	"github.com/felicabrera/agora/crypto/group"
+	"github.com/felicabrera/agora/crypto/zkp"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/vectors.json from the deterministic generator")
+
+const vectorsFile = "vectors.json"
+
+// detReader is the deterministic randomness source used to generate the test
+// vectors: block i of the stream is SHA-256(seed || u64be(i)). It is simple
+// enough to reimplement in any language, which is what lets a second
+// implementation regenerate the vectors and compare byte for byte. It is a test
+// fixture and must never be used to produce a real ballot (Especificación
+// Criptográfica, section 2.2).
+type detReader struct {
+	seed  []byte
+	ctr   uint64
+	block []byte
+}
+
+func newDetReader(seed string) *detReader { return &detReader{seed: []byte(seed)} }
+
+func (r *detReader) Read(p []byte) (int, error) {
+	n := 0
+	for n < len(p) {
+		if len(r.block) == 0 {
+			h := sha256.New()
+			h.Write(r.seed)
+			_ = binary.Write(h, binary.BigEndian, r.ctr)
+			r.block = h.Sum(nil)
+			r.ctr++
+		}
+		k := copy(p[n:], r.block)
+		r.block = r.block[k:]
+		n += k
+	}
+	return n, nil
+}
+
+// makeBallot builds a valid ballot with c choices that selects option sel
+// (1-based), drawing every random value from rand in a fixed order: election_id,
+// then per choice the encryption randomness and the three proof scalars, then
+// the sum proof's commitment scalar.
+func makeBallot(t testing.TB, pk *elgamal.PublicKey, rand io.Reader, c, sel int) *Ballot {
+	t.Helper()
+	g := pk.G
+	b := &Ballot{Choices: make([]Choice, c)}
+	if _, err := io.ReadFull(rand, b.ElectionID[:]); err != nil {
+		t.Fatal(err)
+	}
+	agg := elgamal.Identity(g)
+	sumR := g.NewScalar()
+	for j := range b.Choices {
+		var bit uint64
+		if j+1 == sel {
+			bit = 1
+		}
+		ct, r, err := elgamal.EncryptRandom(pk, bit, rand)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := zkp.ProveBallot(pk, ct, bit, r, rand)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Choices[j] = Choice{Ciphertext: ct, Proof: p}
+		agg = elgamal.Add(agg, ct)
+		sumR = sumR.Add(r)
+	}
+	sp, err := zkp.ProveSum(pk, agg, sumR, rand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Sum = sp
+	return b
+}
+
+// verifyProofs checks every proof of b under pk. Decode does not do this; the
+// tests use it to show that the vectors are real ballots, not just bytes that
+// parse.
+func verifyProofs(pk *elgamal.PublicKey, b *Ballot) bool {
+	agg := elgamal.Identity(pk.G)
+	for _, ch := range b.Choices {
+		if !zkp.VerifyBallot(pk, ch.Ciphertext, ch.Proof) {
+			return false
+		}
+		agg = elgamal.Add(agg, ch.Ciphertext)
+	}
+	return zkp.VerifySum(pk, agg, b.Sum)
+}
+
+// vector is one entry of testdata/vectors.json. Byte strings are lowercase hex.
+type vector struct {
+	Name       string `json:"name"`
+	Seed       string `json:"seed"`
+	Choices    int    `json:"choices"`
+	Selected   int    `json:"selected"`
+	PublicKey  string `json:"public_key"`
+	ElectionID string `json:"election_id"`
+	Ballot     string `json:"ballot"`
+	BallotHash string `json:"ballot_hash"`
+}
+
+type vectorFile struct {
+	Comment string   `json:"comment"`
+	Format  int      `json:"format_version"`
+	Group   string   `json:"group"`
+	Vectors []vector `json:"vectors"`
+}
+
+// vectorCases are the generated vectors: the smallest ballot, both selections
+// of a two-option ballot (the common case), and larger ballots selecting the
+// first, a middle and the last option.
+var vectorCases = []struct {
+	name     string
+	choices  int
+	selected int
+}{
+	{"c1-s1", 1, 1},
+	{"c2-s1", 2, 1},
+	{"c2-s2", 2, 2},
+	{"c3-s2", 3, 2},
+	{"c5-s1", 5, 1},
+	{"c5-s5", 5, 5},
+}
+
+// generateVector derives the key pair and the ballot from seed alone: the
+// secret key is the first scalar read from the seeded stream, the ballot is
+// built from the same stream right after it.
+func generateVector(t testing.TB, g group.Group, name string, c, sel int) (vector, *elgamal.PublicKey, []byte) {
+	t.Helper()
+	seed := "AGORA ballot v1 test vector " + name
+	rd := newDetReader(seed)
+	_, pk, err := elgamal.GenerateKey(g, rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := makeBallot(t, pk, rd, c, sel)
+	enc, err := b.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Hash(enc)
+	return vector{
+		Name:       name,
+		Seed:       seed,
+		Choices:    c,
+		Selected:   sel,
+		PublicKey:  hex.EncodeToString(pk.Y.Bytes()),
+		ElectionID: hex.EncodeToString(b.ElectionID[:]),
+		Ballot:     hex.EncodeToString(enc),
+		BallotHash: hex.EncodeToString(h[:]),
+	}, pk, enc
+}
+
+func TestVectors(t *testing.T) {
+	g := group.NewRistretto255()
+	path := filepath.Join("testdata", vectorsFile)
+
+	if *update {
+		f := vectorFile{
+			Comment: "ÁGORA ballot format v1 test vectors, see the crypto/ballot package " +
+				"documentation. Generated by `go test ./crypto/ballot -run TestVectors -update`. " +
+				"Randomness: block i of the stream is SHA-256(seed || u64be(i)); the secret key " +
+				"is the first scalar read, then election_id (32 bytes), then per choice r, w, " +
+				"c_sim, r_sim, then the sum proof's w. Scalars are 64 bytes reduced mod l.",
+			Format: int(Version),
+			Group:  g.Name(),
+		}
+		for _, tc := range vectorCases {
+			v, _, _ := generateVector(t, g, tc.name, tc.choices, tc.selected)
+			f.Vectors = append(f.Vectors, v)
+		}
+		out, err := json.MarshalIndent(f, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f vectorFile
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Format != int(Version) || f.Group != g.Name() {
+		t.Fatalf("vector file is format %d over %s, want %d over %s", f.Format, f.Group, Version, g.Name())
+	}
+	if len(f.Vectors) != len(vectorCases) {
+		t.Fatalf("vector file has %d vectors, want %d", len(f.Vectors), len(vectorCases))
+	}
+
+	for i, v := range f.Vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			enc := mustHex(t, v.Ballot)
+
+			// Decode, re-encode, compare byte for byte.
+			b, err := Decode(g, enc)
+			if err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			re, err := b.Encode()
+			if err != nil {
+				t.Fatalf("Encode: %v", err)
+			}
+			if !bytes.Equal(re, enc) {
+				t.Fatal("re-encoding the decoded vector changed its bytes")
+			}
+			if len(enc) != Size(v.Choices) || len(b.Choices) != v.Choices {
+				t.Fatalf("vector is %d bytes with %d choices, want %d choices", len(enc), len(b.Choices), v.Choices)
+			}
+			if got := hex.EncodeToString(b.ElectionID[:]); got != v.ElectionID {
+				t.Fatalf("election_id = %s, want %s", got, v.ElectionID)
+			}
+			h := Hash(enc)
+			if got := hex.EncodeToString(h[:]); got != v.BallotHash {
+				t.Fatalf("ballot_hash = %s, want %s", got, v.BallotHash)
+			}
+
+			// The vector is a real ballot: its proofs verify under its key.
+			y, err := g.ElementFromBytes(mustHex(t, v.PublicKey))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !verifyProofs(&elgamal.PublicKey{G: g, Y: y}, b) {
+				t.Fatal("vector proofs do not verify")
+			}
+
+			// The generator still produces exactly these bytes from the seed.
+			// A failure here means the generator, elgamal or zkp changed what
+			// they read or compute; if that change is intended, regenerate
+			// with -update and review the diff.
+			tc := vectorCases[i]
+			want, _, _ := generateVector(t, g, tc.name, tc.choices, tc.selected)
+			if want != v {
+				t.Fatalf("regenerating %s from its seed gives different output", v.Name)
+			}
+		})
+	}
+}
+
+func mustHex(t testing.TB, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func newKey(t testing.TB) *elgamal.PublicKey {
+	t.Helper()
+	_, pk, err := elgamal.GenerateKey(group.NewRistretto255(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pk
+}
+
+func TestSize(t *testing.T) {
+	if got := Size(2); got != 483 {
+		t.Fatalf("Size(2) = %d, want 483", got)
+	}
+	if got := Size(MaxChoices); got != 65379 || got > 65535 {
+		t.Fatalf("Size(MaxChoices) = %d, want 65379, at most a FARO entry (65535)", got)
+	}
+	if Size(MaxChoices+1) <= 65535 {
+		t.Fatal("MaxChoices is not the largest C that fits in a FARO entry")
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	pk := newKey(t)
+	for _, c := range []int{MinChoices, 2, 7, MaxChoices} {
+		t.Run(fmt.Sprint(c), func(t *testing.T) {
+			b := makeBallot(t, pk, rand.Reader, c, c)
+			enc, err := b.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(enc) != Size(c) {
+				t.Fatalf("encoded %d bytes, want %d", len(enc), Size(c))
+			}
+			got, err := Decode(pk.G, enc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ElectionID != b.ElectionID || len(got.Choices) != c {
+				t.Fatal("decoded header differs")
+			}
+			for j := range got.Choices {
+				if !got.Choices[j].Ciphertext.A.Equal(b.Choices[j].Ciphertext.A) ||
+					!got.Choices[j].Ciphertext.B.Equal(b.Choices[j].Ciphertext.B) ||
+					!got.Choices[j].Proof.R1.Equal(b.Choices[j].Proof.R1) {
+					t.Fatalf("choice %d differs after round trip", j+1)
+				}
+			}
+			if !got.Sum.S.Equal(b.Sum.S) {
+				t.Fatal("sum proof differs after round trip")
+			}
+			if !verifyProofs(pk, got) {
+				t.Fatal("decoded ballot does not verify")
+			}
+		})
+	}
+}
+
+// Encodings that are not canonical for ristretto255 (RFC 9496): the group order
+// l itself as a scalar, and as elements an encoding above the field prime and a
+// "negative" one (lowest bit set).
+var (
+	scalarL, _        = hex.DecodeString("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
+	elementAboveP     = bytes.Repeat([]byte{0xff}, 32)
+	elementNegative   = append([]byte{0x01}, make([]byte, 31)...)
+	offChoice1A       = headerSize
+	offChoice1C0      = headerSize + 2*fieldSize
+	offChoice2A       = headerSize + choiceSize
+	offChoice2B       = headerSize + choiceSize + fieldSize
+	offChoice2R1      = headerSize + choiceSize + 5*fieldSize
+	offSumS           = headerSize + 2*choiceSize + fieldSize
+	offChoiceCount    = 1 + ElectionIDSize
+	twoChoiceSizeByte = Size(2)
+)
+
+func TestDecodeRejects(t *testing.T) {
+	pk := newKey(t)
+	b := makeBallot(t, pk, rand.Reader, 2, 1)
+	valid, err := b.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(pk.G, valid); err != nil {
+		t.Fatalf("valid ballot rejected: %v", err)
+	}
+
+	mutate := func(f func(e []byte) []byte) []byte {
+		return f(bytes.Clone(valid))
+	}
+	put := func(off int, field []byte) []byte {
+		return mutate(func(e []byte) []byte { copy(e[off:], field); return e })
+	}
+	count := func(c uint16) []byte {
+		return mutate(func(e []byte) []byte {
+			binary.BigEndian.PutUint16(e[offChoiceCount:], c)
+			return e
+		})
+	}
+
+	cases := []struct {
+		name string
+		in   []byte
+		want error
+	}{
+		{"empty", nil, ErrLength},
+		{"header only", valid[:headerSize], ErrLength},
+		{"one byte short", valid[:twoChoiceSizeByte-1], ErrLength},
+		{"one trailing byte", append(bytes.Clone(valid), 0x00), ErrLength},
+		{"a whole extra choice", append(bytes.Clone(valid), make([]byte, choiceSize)...), ErrLength},
+		{"version 0", put(0, []byte{0x00}), ErrVersion},
+		{"version 2", put(0, []byte{0x02}), ErrVersion},
+		{"zero choices", count(0), ErrChoices},
+		{"341 choices", count(MaxChoices + 1), ErrChoices},
+		{"max u16 choices", count(0xffff), ErrChoices},
+		{"count says 1, body has 2", count(1), ErrLength},
+		{"count says 3, body has 2", count(3), ErrLength},
+		{"element above p", put(offChoice1A, elementAboveP), ErrEncoding},
+		{"negative element", put(offChoice2B, elementNegative), ErrEncoding},
+		{"scalar equal to l", put(offChoice1C0, scalarL), ErrEncoding},
+		{"scalar all ones", put(offChoice2R1, elementAboveP), ErrEncoding},
+		{"sum proof scalar equal to l", put(offSumS, scalarL), ErrEncoding},
+		{"identity A in choice 1", put(offChoice1A, make([]byte, fieldSize)), ErrIdentity},
+		{"identity A in choice 2", put(offChoice2A, make([]byte, fieldSize)), ErrIdentity},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Decode(pk.G, tc.in)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Decode error = %v, want %v", err, tc.want)
+			}
+			if got != nil {
+				t.Fatal("Decode returned a ballot along with an error")
+			}
+		})
+	}
+}
+
+func TestEncodeRejects(t *testing.T) {
+	pk := newKey(t)
+	valid := func() *Ballot { return makeBallot(t, pk, rand.Reader, 2, 2) }
+
+	tooMany := valid()
+	for len(tooMany.Choices) <= MaxChoices {
+		tooMany.Choices = append(tooMany.Choices, tooMany.Choices[0])
+	}
+
+	cases := []struct {
+		name string
+		edit func(b *Ballot)
+		want error
+	}{
+		{"no choices", func(b *Ballot) { b.Choices = nil }, ErrChoices},
+		{"too many choices", func(b *Ballot) { b.Choices = tooMany.Choices }, ErrChoices},
+		{"no sum proof", func(b *Ballot) { b.Sum = nil }, ErrIncomplete},
+		{"sum proof without s", func(b *Ballot) { b.Sum = &zkp.SumProof{C: b.Sum.C} }, ErrIncomplete},
+		{"no ciphertext", func(b *Ballot) { b.Choices[1].Ciphertext = nil }, ErrIncomplete},
+		{"ciphertext without B", func(b *Ballot) { b.Choices[0].Ciphertext = &elgamal.Ciphertext{A: b.Choices[0].Ciphertext.A} }, ErrIncomplete},
+		{"no proof", func(b *Ballot) { b.Choices[0].Proof = nil }, ErrIncomplete},
+		{"identity A", func(b *Ballot) {
+			b.Choices[1].Ciphertext = &elgamal.Ciphertext{A: pk.G.Identity(), B: b.Choices[1].Ciphertext.B}
+		}, ErrIdentity},
+		{"proof without r0", func(b *Ballot) { p := *b.Choices[1].Proof; p.R0 = nil; b.Choices[1].Proof = &p }, ErrIncomplete},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := valid()
+			tc.edit(b)
+			enc, err := b.Encode()
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Encode error = %v, want %v", err, tc.want)
+			}
+			if enc != nil {
+				t.Fatal("Encode returned bytes along with an error")
+			}
+		})
+	}
+}
+
+// FuzzDecode checks the property the format exists for: any input Decode
+// accepts re-encodes to exactly the same bytes, so no ballot has two valid
+// representations (and therefore two ballot_hash values).
+func FuzzDecode(f *testing.F) {
+	g := group.NewRistretto255()
+	for _, tc := range vectorCases[:3] {
+		_, _, enc := generateVector(f, g, tc.name, tc.choices, tc.selected)
+		f.Add(enc)
+	}
+	f.Fuzz(func(t *testing.T, in []byte) {
+		b, err := Decode(g, in)
+		if err != nil {
+			return
+		}
+		out, err := b.Encode()
+		if err != nil {
+			t.Fatalf("decoded ballot does not re-encode: %v", err)
+		}
+		if !bytes.Equal(out, in) {
+			t.Fatal("decoded ballot re-encodes to different bytes")
+		}
+	})
+}

@@ -41,7 +41,8 @@ server {
 
     # No frontend yet: / and /api/ both reach the same Go backend. Once a
     # frontend exists, add a static/proxied location for / and keep /api/ as
-    # the only path forwarded here.
+    # the only path forwarded here. /api/ strips the prefix, so the backend's
+    # health contract (docs/health.md) is public at /api/v1/health.
     location /api/ {
         proxy_pass         http://@UPSTREAM@/;
         proxy_http_version 1.1;

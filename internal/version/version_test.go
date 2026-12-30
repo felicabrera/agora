@@ -1,6 +1,8 @@
 package version
 
 import (
+	"os"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -83,8 +85,52 @@ func TestPublicNeverShowsGoVersion(t *testing.T) {
 }
 
 func TestStringKeepsFullBuildForTheHost(t *testing.T) {
-	got := Info{Revision: sha, Modified: true, GoVersion: "go1.26.11"}.String()
-	if want := sha + "-dirty (go1.26.11)"; got != want {
+	got := Info{Version: "1.2.3", Revision: sha, Modified: true, GoVersion: "go1.26.11"}.String()
+	if want := "1.2.3 (" + sha + "-dirty, go1.26.11)"; got != want {
 		t.Fatalf("String() = %q, want %q", got, want)
+	}
+}
+
+func TestVersionFileIsASemanticVersion(t *testing.T) {
+	if got := Read().Version; got == "unknown" {
+		t.Fatalf("VERSION holds %q, want MAJOR.MINOR.PATCH", strings.TrimSpace(versionFile))
+	}
+}
+
+func TestReleaseVersion(t *testing.T) {
+	for in, want := range map[string]string{
+		"0.1.0\n":               "0.1.0",
+		" 1.20.3 ":              "1.20.3",
+		"10.0.0":                "10.0.0",
+		"":                      "unknown",
+		"v0.1.0":                "unknown", // the tag carries the v, the file does not
+		"0.1":                   "unknown",
+		"01.1.0":                "unknown", // leading zero
+		"0.1.0-rc.1":            "unknown",
+		"0.1.0\n0.2.0":          "unknown",
+		"\u00a00.1.0":           "unknown", // only ASCII whitespace is trimmed
+		"0.1.0\u00a0":           "unknown",
+		"\u20030.1.0\n":         "unknown",
+		`0.1.0","status":"down`: "unknown", // JSON injection attempt
+	} {
+		if got := releaseVersion(in); got != want {
+			t.Errorf("releaseVersion(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The release in VERSION must be the newest release in CHANGELOG.md, so a
+// promotion cannot bump one and forget the other.
+func TestVersionMatchesNewestChangelogRelease(t *testing.T) {
+	changelog, err := os.ReadFile("../../CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$`).FindSubmatch(changelog)
+	if m == nil {
+		t.Fatal("CHANGELOG.md has no release heading like \"## [0.1.0] - 2026-12-14\"")
+	}
+	if got, want := string(m[1]), strings.TrimSpace(versionFile); got != want {
+		t.Fatalf("newest CHANGELOG.md release is %s, VERSION is %s", got, want)
 	}
 }

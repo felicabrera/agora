@@ -1,0 +1,179 @@
+name: Trivy
+
+# Vulnerability, misconfiguration and secret scanning with Trivy, over the
+# repository (Go modules, Dockerfile, workflows) and over the built API image.
+# It complements govulncheck and gosec: Trivy also sees the base images, the OS
+# packages in them and Dockerfile misconfigurations.
+#
+# On pull requests two jobs, trivy-repo and trivy-image, scan and fail when
+# Trivy finds something. Those are the names to require as mandatory status
+# checks: they always run on pull requests and always report a conclusion. Only
+# HIGH and CRITICAL findings that have a fix fail a job. They upload nothing.
+#
+# The results reach code scanning from two other jobs, trivy-repo-report and
+# trivy-image-report, which scan again and upload SARIF with the categories
+# trivy-repo and trivy-image on pull requests, on push and on the weekly
+# schedule. Pull requests upload the same categories as development, so the
+# "Require code scanning results" rule can see Trivy and the findings show up on
+# the pull request. Pull requests opened by Dependabot upload too: the
+# permissions block gives their GITHUB_TOKEN security-events: write, and without
+# the upload the rule would block every Dependabot pull request. Pull requests
+# from forks keep a read-only GITHUB_TOKEN whatever the workflow asks for, so
+# their report jobs skip the upload; the scan and the failure stay. The scan runs
+# the same with or without the upload.
+#
+# On pull requests every job checks out the head commit of the pull request, not
+# the test merge commit (refs/pull/N/merge) that GitHub regenerates on every push
+# to the base. SARIF is uploaded for the commit that is checked out, so the
+# result stays tied to the head and the "Require code scanning results" rule can
+# find it. On push and on the schedule the ref is empty and the checkout is the
+# default one.
+#
+# The action and the Trivy binary are both pinned. trivy-action tags were
+# repointed to malicious code in 2026, which is exactly why every third-party
+# action here is pinned by commit SHA. The vulnerability database cache is off
+# so a poisoned cache entry cannot feed the scan. limit-severities-for-sarif
+# keeps the HIGH and CRITICAL filter in SARIF mode too, so push and schedule
+# runs fail on exactly the same findings as pull requests.
+on:
+  pull_request:
+    branches: [development, main]
+  push:
+    branches: [development, main]
+  schedule:
+    - cron: '41 4 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: v0.77.0
+
+jobs:
+  trivy-repo:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          cache: false
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: sarif
+          output: trivy-repo.sarif
+          limit-severities-for-sarif: true
+
+  trivy-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      # Built locally only, never pushed. Same Dockerfile the deploy uses.
+      - name: Build the API image
+        run: docker build --tag agora-api:ci .
+
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          cache: false
+          scan-type: image
+          image-ref: agora-api:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: sarif
+          output: trivy-image.sarif
+          limit-severities-for-sarif: true
+
+  trivy-repo-report:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          cache: false
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: sarif
+          output: trivy-repo.sarif
+          limit-severities-for-sarif: true
+
+      - name: Upload results to code scanning
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-repo.sarif
+          category: trivy-repo
+
+  trivy-image-report:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      # Built locally only, never pushed. Same Dockerfile the deploy uses.
+      - name: Build the API image
+        run: docker build --tag agora-api:ci .
+
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          cache: false
+          scan-type: image
+          image-ref: agora-api:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: sarif
+          output: trivy-image.sarif
+          limit-severities-for-sarif: true
+
+      - name: Upload results to code scanning
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
