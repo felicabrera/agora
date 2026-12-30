@@ -166,16 +166,18 @@ temporal de promoción desde `development`.
 
 ```sh
 git fetch origin
-git switch -c chore/promote-development-to-main origin/development
+version=$(git show origin/development:internal/version/VERSION)
+git switch -c "chore/promote-v${version}" origin/development
 git diff origin/main HEAD
 git merge --no-ff --no-edit -s ours origin/main
 ```
 
 El merge local registra el `main` actual como ancestro de la rama temporal y conserva
 el contenido de `development`. Usá `git diff origin/main...HEAD` para comprobar la
-versión esperada y verificar que se conserve el historial del changelog. Abrí el PR
-de esa rama hacia `main` para integrarlo por squash. El merge local de `main` en la rama
-de promoción se usó en el [PR #77](https://github.com/felicabrera/agora/pull/77).
+versión esperada y verificar que se conserve el historial del changelog. Publicá la
+rama con `git push -u origin HEAD` y abrí el PR de esa rama hacia `main` para integrarlo
+por squash. El merge local de `main` en la rama de promoción se usó en el
+[PR #77](https://github.com/felicabrera/agora/pull/77).
 
 ## Seguridad
 
