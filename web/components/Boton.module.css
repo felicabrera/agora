@@ -1,0 +1,33 @@
+/* Las dimensiones se documentan como variables del sistema en globals.css. */
+.boton {
+  box-sizing: border-box;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  max-width: 100%;
+  padding-inline: var(--boton-espacio-horizontal);
+  border-radius: var(--radio-control);
+  border: var(--boton-ancho-borde) solid transparent;
+  font-family: var(--fuente-texto);
+  font-size: var(--boton-texto);
+  line-height: var(--boton-linea);
+  font-weight: var(--boton-peso);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+}
+.boton:focus-visible {
+  outline: var(--foco-ancho) solid var(--foco);
+  outline-offset: var(--foco-separacion);
+}
+.boton:disabled { opacity: var(--boton-deshabilitado-opacidad); cursor: not-allowed; }
+.boton:not(:disabled):active { transform: translateY(var(--boton-presion)); }
+.escritorio { min-height: var(--boton-altura-escritorio); }
+.celular { min-height: var(--boton-altura-celular); }
+.grande { min-height: var(--boton-altura-grande); }
+.principal { background: var(--accion); color: var(--texto-accion); border-color: var(--accion); }
+.secundario { background: var(--fondo); color: var(--texto); border-color: var(--borde-control); }
+.texto { background: transparent; color: var(--enlace); }
+.texto:hover:not(:disabled) { text-decoration: underline; }
+.peligro { background: var(--color-error-fondo); color: var(--color-error-texto); border-color: var(--color-error-texto); }
+@media (forced-colors: active) { .boton { border-color: ButtonText; } .boton:focus-visible { outline-color: Highlight; } }
