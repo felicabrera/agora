@@ -172,7 +172,9 @@ el bloque se detiene.
   set -e
   export LC_ALL=C
 
-  git fetch origin
+  git fetch origin \
+    refs/heads/development:refs/remotes/origin/development \
+    refs/heads/main:refs/remotes/origin/main
   version=$(git show origin/development:internal/version/VERSION)
   version="${version#"${version%%[![:space:]]*}"}"
   version="${version%"${version##*[![:space:]]}"}"
