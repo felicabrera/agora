@@ -3,24 +3,26 @@
 @font-face { font-family: Geist; src: url('/fuentes/Geist-SemiBold.woff2') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Bold.woff2') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
 
-/* Roles y dimensiones de la guía v1.1; las reglas usan variables, nunca colores ad hoc. */
+/* Medidas de la guía v1.1 y botones del HTML de referencia. */
 :root {
   --boton-altura-escritorio: 40px;
   --boton-altura-celular: 48px;
   --boton-altura-grande: 56px;
   --boton-espacio-horizontal: 20px;
+  --boton-texto-espacio-horizontal: 8px;
   --boton-ancho-borde: 1.5px;
-  --boton-texto: 17px;
+  --boton-texto-escritorio: 16px;
+  --boton-texto-celular: 17px;
   --boton-linea: 24px;
   --boton-peso: 600;
   --boton-deshabilitado-opacidad: .55;
-  --boton-presion: 1px;
   --foco-ancho: 3px;
   --foco-separacion: 3px;
 }
-/* El CSS original define automáticamente el esquema del sistema.
-   Estas reglas dan prioridad a la elección explícita del usuario. */
-:root[data-tema='claro'] {
+
+/* Los roles por defecto salen de tokens-v1.1.css; se fuerzan solamente al elegir tema. */
+:root[data-tema='claro'], [data-tema='claro'].panel-tema {
+  color-scheme: light;
   --fondo: var(--color-papel);
   --superficie: var(--color-tinta-50);
   --texto: var(--color-tinta-950);
@@ -31,10 +33,11 @@
   --texto-accion: var(--color-papel);
   --foco: var(--color-naranja-500);
   --enlace: var(--color-naranja-700);
-  --color-error-texto: #B91C1C;
+  --color-error-texto: #B91C1C; /* valor exacto tokens v1.1 claro */
   --color-error-fondo: #FEF2F2;
 }
-:root[data-tema='oscuro'] {
+:root[data-tema='oscuro'], [data-tema='oscuro'].panel-tema {
+  color-scheme: dark;
   --fondo: var(--color-tinta-900);
   --superficie: var(--color-tinta-800);
   --texto: var(--color-tinta-50);
@@ -45,40 +48,34 @@
   --texto-accion: var(--color-tinta-900);
   --foco: var(--color-naranja-400);
   --enlace: var(--color-naranja-400);
-  --color-error-texto: #F87171;
+  --color-error-texto: #F87171; /* valor exacto tokens v1.1 oscuro */
   --color-error-fondo: #332325;
 }
-/* Valores de estado originales v1.1 también expuestos como roles por tema. */
 * { box-sizing: border-box; }
 html { color-scheme: light dark; }
-:root[data-tema='claro'] { color-scheme: light; }
-:root[data-tema='oscuro'] { color-scheme: dark; }
 body { margin: var(--espacio-0); background: var(--fondo); color: var(--texto); font-family: var(--fuente-texto); }
 a { color: var(--enlace); text-underline-offset: var(--espacio-1); }
 a:focus-visible, select:focus-visible { outline: var(--foco-ancho) solid var(--foco); outline-offset: var(--foco-separacion); }
 .pagina { min-height: 100vh; max-width: 1100px; margin-inline: auto; padding: var(--espacio-5); }
-.cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--espacio-5); padding-bottom: var(--espacio-5); border-bottom: 1px solid var(--borde); }
-.marca img { display:block; width: 160px; height: auto; }
+.cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--espacio-5); padding-bottom: var(--espacio-5); border-bottom: 1px dotted var(--borde); }
+.marca img { display: block; width: 160px; height: auto; }
 .logo-oscuro { display: none !important; }
 :root[data-tema='oscuro'] .logo-claro { display: none !important; }
 :root[data-tema='oscuro'] .logo-oscuro { display: block !important; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-tema='claro']):not([data-tema='oscuro']) .logo-claro { display:none !important; }
-  :root:not([data-tema='claro']):not([data-tema='oscuro']) .logo-oscuro { display:block !important; }
+  :root:not([data-tema='claro']):not([data-tema='oscuro']) .logo-claro { display: none !important; }
+  :root:not([data-tema='claro']):not([data-tema='oscuro']) .logo-oscuro { display: block !important; }
 }
-.control-tema { display:flex; align-items:center; gap:var(--espacio-3); }
-.control-tema select { min-height:var(--boton-altura-escritorio); border:1px solid var(--borde-control); border-radius:var(--radio-control); background:var(--fondo); color:var(--texto); font:inherit; padding-inline:var(--espacio-3); }
-main { padding-block:var(--espacio-6); }
-.pie { border-top:1px solid var(--borde); color:var(--texto-secundario); font-size:14px; padding-top:var(--espacio-5); }
-h1 { font-size:clamp(28px,4vw,40px); margin-top:0; }
-h2 { font-size:22px; }
-.introduccion { color:var(--texto-secundario); line-height:1.55; }
-.muestras { display:grid; gap:var(--espacio-5); }
-.tarjeta { padding:var(--espacio-5); background:var(--superficie); border:1px solid var(--borde); border-radius:var(--radio-tarjeta); }
-.fila-botones { display:flex; align-items:center; gap:var(--espacio-3); flex-wrap:wrap; }
-.etiqueta { font-weight:600; margin-bottom:var(--espacio-3); }
-.vista-doble { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:var(--espacio-5); }
-.preview-claro { color-scheme:light; --fondo:#FFFFFF; --superficie:#FAFAFA; --texto:#0A0A0A; --texto-secundario:#52525B; --borde:#E4E4E7; --borde-control:#71717A; --accion:#0A0A0A; --texto-accion:#FFFFFF; --foco:#FF5B14; --enlace:#C2410C; --color-error-texto:#B91C1C; --color-error-fondo:#FEF2F2; }
-.preview-oscuro { color-scheme:dark; --fondo:#18181B; --superficie:#27272A; --texto:#FAFAFA; --texto-secundario:#A1A1AA; --borde:#3F3F46; --borde-control:#71717A; --accion:#FAFAFA; --texto-accion:#18181B; --foco:#FF7A3D; --enlace:#FF7A3D; --color-error-texto:#F87171; --color-error-fondo:#332325; }
-.panel-tema { padding:var(--espacio-5); border-radius:var(--radio-tarjeta); border:1px solid var(--borde); background:var(--fondo); color:var(--texto); }
-@media (max-width:600px) { .pagina{padding:var(--espacio-4)} .fila-botones > button{width:100%} }
+.control-tema { display: flex; align-items: center; gap: var(--espacio-3); }
+.control-tema select { min-height: var(--boton-altura-escritorio); border: 1px solid var(--borde-control); border-radius: var(--radio-control); background: var(--fondo); color: var(--texto); font: inherit; padding-inline: var(--espacio-3); }
+main { padding-block: var(--espacio-6); }
+.pie { border-top: 1px dotted var(--borde); color: var(--texto-secundario); font-size: var(--boton-texto-escritorio); padding-top: var(--espacio-5); }
+h1 { font-size: 40px; line-height: 46px; font-weight: 700; letter-spacing: -0.03em; margin-top: 0; }
+h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.025em; }
+.introduccion { color: var(--texto-secundario); line-height: 1.5; }
+.muestras { display: grid; gap: var(--espacio-5); }
+.fila-botones { display: flex; align-items: center; gap: var(--espacio-3); flex-wrap: wrap; }
+.etiqueta { font-weight: 600; margin-bottom: var(--espacio-3); }
+.vista-doble { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--espacio-5); }
+.panel-tema { padding: var(--espacio-5); border-radius: var(--radio-tarjeta); border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
+@media (max-width: 600px) { .pagina { padding: var(--espacio-4); } .fila-botones > button { width: 100%; min-width: 0; } }
