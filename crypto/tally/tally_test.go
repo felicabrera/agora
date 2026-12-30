@@ -9,22 +9,39 @@ import (
 	"github.com/felicabrera/agora/crypto/tally"
 )
 
+type groupWithTrackedIdentity struct {
+	group.Group
+	usedIdentity bool
+}
+
+func (g *groupWithTrackedIdentity) Identity() group.Element {
+	g.usedIdentity = true
+	return g.Group.Identity()
+}
+
 func TestNew(t *testing.T) {
+	g := &groupWithTrackedIdentity{Group: group.NewRistretto255()}
+	if acc, err := tally.New(nil, 2); acc != nil || err == nil {
+		t.Fatalf("New(nil, 2) = (%v, %v), want (nil, error)", acc, err)
+	}
 	for _, nOptions := range []int{-1, 0} {
-		if acc, err := tally.New(nOptions); acc != nil || err == nil {
-			t.Fatalf("New(%d) = (%v, %v), want (nil, error)", nOptions, acc, err)
+		if acc, err := tally.New(g, nOptions); acc != nil || err == nil {
+			t.Fatalf("New(g, %d) = (%v, %v), want (nil, error)", nOptions, acc, err)
 		}
 	}
 
-	acc, err := tally.New(2)
+	acc, err := tally.New(g, 2)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !g.usedIdentity {
+		t.Fatal("New did not use the supplied group's identity")
 	}
 	result := acc.Result()
 	if len(result) != 2 {
 		t.Fatalf("len(Result()) = %d, want 2", len(result))
 	}
-	identity := group.NewRistretto255().Identity()
+	identity := g.Group.Identity()
 	for i, ct := range result {
 		if !ct.A.Equal(identity) || !ct.B.Equal(identity) {
 			t.Fatalf("initial total for option %d is not the identity ciphertext", i)
@@ -39,7 +56,7 @@ func TestAccumulatorAddsBallots(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []uint64{5, 2, 3}
-	acc, err := tally.New(len(want))
+	acc, err := tally.New(g, len(want))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +91,7 @@ func TestAccumulatorAddsBallots(t *testing.T) {
 
 func TestAddRejectsInvalidBallotWithoutUpdatingTotals(t *testing.T) {
 	g := group.NewRistretto255()
-	acc, err := tally.New(2)
+	acc, err := tally.New(g, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +117,7 @@ func TestAddRejectsInvalidBallotWithoutUpdatingTotals(t *testing.T) {
 
 func TestResultIsSnapshot(t *testing.T) {
 	g := group.NewRistretto255()
-	acc, err := tally.New(1)
+	acc, err := tally.New(g, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
