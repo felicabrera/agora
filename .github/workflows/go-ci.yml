@@ -97,43 +97,50 @@ jobs:
           go-version-file: go.mod
           cache: ${{ hashFiles('**/go.sum') != '' }}
 
-      # Runs before the builds so that a forbidden import is reported as such,
-      # not hidden behind an unrelated compile error.
-      - name: Forbid I/O imports in crypto/
+      # A cgo-disabled build ignores files that import C. Inspect the server
+      # target with cgo enabled to catch them in crypto/ or its dependencies.
+      - name: Forbid cgo in crypto/ and its dependencies
         if: steps.detect.outputs.has_crypto == 'true'
-        # Direct, non-test imports only: .Imports excludes _test.go files, so
-        # tests may still use os (t.TempDir, fixtures). Transitive dependencies
-        # are not checked, because fmt itself imports os. The list is evaluated
-        # for both targets so a file behind a build tag cannot slip through.
-        # Stricter than the minimum (os, net, net/http, log, log/slog): every
-        # subpackage of os, net and log, plus syscall and io/ioutil, which are
-        # I/O through another door. internal/ is the server-side application
-        # code; crypto/ must stay a leaf that the browser and the ballot box can
-        # import on their own.
         run: |
-          module_re="$(go list -m | sed 's/[.]/[.]/g')"
-          forbidden="^(os|net|log|syscall)(/.*)?\$|^io/ioutil\$|^${module_re}/internal(/.*)?\$"
+          cgo_files="$(GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go list -deps \
+            -f '{{if and (not .Standard) .CgoFiles}}{{.ImportPath}}: {{join .CgoFiles ", "}}{{"\n"}}{{end}}' ./crypto/...)"
+          if [ -n "$cgo_files" ]; then
+            while IFS= read -r entry; do
+              printf '::error::cgo is forbidden in crypto/ and its dependencies (linux/amd64): %s\n' "$entry"
+            done <<< "$cgo_files"
+            exit 1
+          fi
+
+      # Walk production dependencies but inspect imports only from non-standard
+      # packages. For example, fmt may import os, and tests may use t.TempDir.
+      - name: Forbid I/O and math/rand imports in crypto/ and its dependencies
+        if: steps.detect.outputs.has_crypto == 'true'
+        run: |
+          internal="$(go list -m)/internal"
           status=0
-          for target in js/wasm linux/amd64; do
-            goos="${target%/*}"
-            goarch="${target#*/}"
-            imports="$(GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go list -f '{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}' ./crypto/...)"
-            bad="$(printf '%s\n' "$imports" | awk -v re="$forbidden" 'NF == 2 && $2 ~ re')"
+          for config in js/wasm/0 linux/amd64/0 linux/amd64/1; do
+            IFS=/ read -r goos goarch cgo <<< "$config"
+            imports="$(GOOS="$goos" GOARCH="$goarch" CGO_ENABLED="$cgo" go list -deps \
+              -f '{{if not .Standard}}{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}{{end}}' ./crypto/...)"
+            bad="$(printf '%s\n' "$imports" | awk -v internal="$internal" '
+              NF == 2 && ($2 ~ /^(os|net|log|syscall)(\/|$)/ ||
+                $2 == "io/ioutil" || $2 ~ /^math\/rand(\/|$)/ ||
+                $2 == internal || index($2, internal "/") == 1)')"
             if [ -n "$bad" ]; then
               status=1
               while read -r pkg imp; do
-                echo "::error::$pkg imports $imp ($target). crypto/ must not do I/O (os, net, log, syscall, io/ioutil) nor import internal/."
+                printf '::error::%s imports forbidden package %s (%s/%s, CGO_ENABLED=%s).\n' "$pkg" "$imp" "$goos" "$goarch" "$cgo"
               done <<< "$bad"
             fi
           done
           if [ "$status" -eq 0 ]; then
-            echo "No forbidden imports in crypto/ for js/wasm and linux/amd64."
+            echo "No forbidden imports in crypto/ or its dependencies for js/wasm and linux/amd64."
           fi
           exit "$status"
 
       - name: Build for the browser (js/wasm)
         if: steps.detect.outputs.has_crypto == 'true'
-        run: GOOS=js GOARCH=wasm go build ./crypto/...
+        run: GOOS=js GOARCH=wasm CGO_ENABLED=0 go build ./crypto/...
 
       - name: Build for the ballot box (linux/amd64, no cgo)
         if: steps.detect.outputs.has_crypto == 'true'
@@ -145,7 +152,7 @@ jobs:
         if: steps.detect.outputs.has_crypto == 'true'
         run: |
           node --version
-          GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./crypto/...
+          GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./crypto/...
 
   security-scan:
     runs-on: ubuntu-latest
