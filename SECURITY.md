@@ -12,7 +12,8 @@ Si encontrás una vulnerabilidad de seguridad, una debilidad criptográfica o un
 problema de integridad, reportalo **de forma privada** usando la función de
 reporte privado de GitHub:
 
-> Pestaña **Security** → **Report a vulnerability**
+> Pestaña **Security** → **Report a vulnerability**, o directamente en
+> <https://github.com/felicabrera/agora/security/advisories/new>
 
 No abras un issue público ni lo divulgues en redes antes de que exista un
 arreglo disponible.

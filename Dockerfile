@@ -12,7 +12,7 @@
 # the same reason third-party actions are pinned by commit SHA: a tag can be
 # repointed. Dependabot proposes digest and patch updates; a Go minor upgrade is
 # a decision made together with go.mod.
-FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS build
+FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 WORKDIR /src
 
 # Copy the module graph first so dependency download is cached independently of
@@ -34,5 +34,9 @@ RUN CGO_ENABLED=0 go build -trimpath \
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/agora-api /usr/local/bin/agora-api
+# The :nonroot base already runs as uid 65532. Saying it explicitly makes the
+# image fail closed if the base ever changes, and lets scanners (Trivy DS-0002)
+# and runAsNonRoot checks see it without knowing the base image.
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/agora-api"]

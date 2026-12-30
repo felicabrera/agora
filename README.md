@@ -17,37 +17,31 @@ proofs and threshold decryption, in Go.
 
 ## Estado actual
 
-Este repositorio está en la fase inicial de desarrollo. Lo que hay hoy:
+En desarrollo. El repositorio contiene:
 
-| Componente | Estado |
+| Componente | Qué hace |
 |---|---|
 | `crypto/group` | Grupo de orden primo (ristretto255, RFC 9496) detrás de una interfaz |
 | `crypto/elgamal` | ElGamal exponencial (aditivamente homomórfico) |
 | `crypto/zkp` | OR-proof `{0,1}` (CDS) + prueba 1-de-C (Chaum-Pedersen), Fiat-Shamir |
-| `crypto/threshold` | Shamir + descifrado por umbral con interpolación de Lagrange |
-| `cmd/agora-api` | Esqueleto del servidor: configuración, logging, `/health`, apagado ordenado |
-| `cmd/agorakit` | CLI de operador: `version`, `keygen` |
-
-Pendiente, en orden de trabajo: papeleta y agregación (`crypto/ballot`, `crypto/tally`),
-padrón y tokens de un solo uso, integración con FARO, API de elección y panel de
-administración.
+| `crypto/threshold` | Shamir con compromisos de Feldman + descifrado por umbral verificado |
+| `crypto/ballot` | Papeleta cifrada y su serialización canónica |
+| `internal/election` | Manifiesto canónico, `election_id` y regla de publicación del resultado |
+| `internal/ceremony` | Ceremonia de claves con dealer y reparto verificado |
+| `internal/cedula` | Autenticación con la cédula: desafío, firma, cadena, revocación y límites ([docs/cedula.md](docs/cedula.md)) |
+| `cmd/agora-api` | Servidor: configuración, logging, `/v1/health`, desafío de la cédula, apagado ordenado |
+| `cmd/agorakit` | CLI de operador: `version`, `keygen`, `ceremony` |
 
 ## Relación con ÁBACO
 
 El núcleo criptográfico de `crypto/` proviene de
-[ÁBACO](https://github.com/felicabrera/abaco), donde se escribió y se midió primero. ÁBACO
-se describe a sí mismo como *"benchmark suite for the ÁGORA verifiable-voting core"*, y
-hasta ahora medía una copia privada de ese núcleo porque el núcleo no existía como
-artefacto separado. Vive aquí, público para lectura y auditoría, para que:
-
-1. ÁBACO mida el código que realmente se ejecuta, no una copia;
-2. un tercero pueda verificar un escrutinio sin ejecutar el servidor de ÁGORA;
-3. exista una sola implementación de ElGamal en el proyecto y no dos.
+[ÁBACO](https://github.com/felicabrera/abaco), donde se escribió y se midió primero. Vive
+aquí, público para lectura y auditoría, para que un tercero pueda verificar un escrutinio
+sin ejecutar el servidor de ÁGORA y exista una sola implementación de ElGamal en la
+plataforma.
 
 El código es público para consulta y verificación, no para reutilización: no está
-licenciado para que terceros lo importen o distribuyan. El paso de ÁBACO a importar
-`github.com/felicabrera/agora/crypto` es trabajo posterior, en aquel repositorio, bajo
-autorización del mismo autor.
+licenciado para que terceros lo importen o distribuyan.
 
 ## Quickstart
 
@@ -62,7 +56,8 @@ $ ./bin/agorakit keygen --authorities 5 --threshold 3
 
 # Levanta el esqueleto de la API:
 $ ./bin/agora-api
-$ curl localhost:8080/health
+$ curl localhost:8080/v1/health
+{"status":"ok","component":"backend","version":"0.2.0","commit":"6b88feba2370"}
 ```
 
 `make help` lista el resto de los targets.
@@ -104,8 +99,8 @@ Declararlos protege la honestidad del proyecto:
   por terceros ni endurecida contra ataques de canal lateral (timing, caché).
 - **El reparto de shares usa un dealer confiable.** El generador conoce `x` durante la
   ceremonia. La variante sin dealer (Pedersen, EUROCRYPT '91) es la mejora prevista.
-- **No hay todavía capa de protocolo.** Padrón, tokens, API de emisión y escrutinio están
-  pendientes; lo que existe es el núcleo y los esqueletos de servicio.
+- **La capa de protocolo está en desarrollo.** El padrón, los tokens, la API de emisión y
+  el escrutinio todavía no están disponibles.
 
 ## Estructura del repositorio
 
@@ -114,9 +109,13 @@ crypto/group/        # interfaz del grupo + backend ristretto255
 crypto/elgamal/      # ElGamal exponencial
 crypto/zkp/          # OR-proof {0,1} + prueba 1-de-C
 crypto/threshold/    # Shamir + descifrado por umbral
+crypto/ballot/       # papeleta cifrada con sus pruebas y serialización canónica
 cmd/agora-api/       # servidor de la API de elección
 cmd/agorakit/        # CLI de operador
 internal/config/     # configuración por entorno
+internal/election/   # manifiesto canónico, election_id y regla de publicación del resultado
+internal/ceremony/   # ceremonia de claves
+internal/cedula/     # autenticación con la cédula
 internal/version/    # información de build estampada por el toolchain
 ```
 
@@ -136,11 +135,43 @@ $ make lint          # golangci-lint v2
 - **El PR usa la plantilla** ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
   Si toca `crypto/`, se responde el ítem de portabilidad y E/S, y en todos los casos se
   revisa contra las decisiones de [`docs/architecture.md`](docs/architecture.md).
-- **Review de otro integrante.** La regla de `development` y `main` pide dos aprobaciones,
-  al menos una de un code owner ([`CODEOWNERS`](.github/CODEOWNERS)), y la aprobación del
-  último push. También pide que todos los hilos estén resueltos. Nadie aprueba su propio PR.
+- **Review de otro integrante.** GitHub solicita revisión según el
+  [`CODEOWNERS`](.github/CODEOWNERS) de la rama base. Antes de mergear, esperá la aprobación
+  de otro integrante y resolvé los hilos de revisión.
 - **CI en verde** antes de mergear. Se mergea solo con squash, y el historial de la rama
   queda lineal.
+
+## Versiones
+
+Versionado semántico. La versión vive en `internal/version/VERSION` y sube en cada
+promoción de `development` a `main`, junto con su entrada en
+[`CHANGELOG.md`](CHANGELOG.md). Cuando la promoción entra a `main`, el workflow `Release`
+crea el tag `vX.Y.Z` sobre ese commit y el Release en GitHub con la sección de esa versión
+del CHANGELOG; si la versión no tiene sección, falla en vez de publicar un Release vacío.
+Los Releases empiezan en `v0.2.0`; `v0.1.0` figura solo en el CHANGELOG. `development` no
+publica releases. `/health` devuelve la versión y el commit que corre, con el formato de
+[docs/health.md](docs/health.md). Mientras la versión sea 0.x, una funcionalidad nueva
+sube el número del medio y un arreglo, el último; la 1.0.0 es la v1.0 Lite.
+
+### Promociones a `main`
+
+Cada promoción por squash deja en `main` un commit nuevo. Para que el siguiente PR de
+promoción muestre solo el diff pendiente, creá una rama temporal desde `development` y
+revisá primero las diferencias con `main`. Si hay correcciones exclusivas de `main` que
+deban conservarse, incorporalas a `development` por PR antes de preparar la promoción.
+
+```sh
+git fetch origin
+git switch -c chore/promote-development-to-main origin/development
+git diff origin/main HEAD
+git merge --no-ff --no-edit -s ours origin/main
+```
+
+El merge local registra el `main` actual como ancestro de la rama temporal y conserva
+el contenido de `development`. Prepará la versión, comprobá con
+`git diff origin/main...HEAD` que solo estén los cambios esperados y abrí el PR de esa
+rama hacia `main` para integrarlo por squash. El
+[PR #77](https://github.com/felicabrera/agora/pull/77) usa este procedimiento.
 
 ## Seguridad
 
