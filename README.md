@@ -135,9 +135,10 @@ $ make lint          # golangci-lint v2
 - **El PR usa la plantilla** ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
   Si toca `crypto/`, se responde el ítem de portabilidad y E/S, y en todos los casos se
   revisa contra las decisiones de [`docs/architecture.md`](docs/architecture.md).
-- **Review de otro integrante.** GitHub solicita revisión según el
-  [`CODEOWNERS`](.github/CODEOWNERS) de la rama base. Antes de mergear, esperá la aprobación
-  de otro integrante y resolvé los hilos de revisión.
+- **Review de otro integrante.** El equipo pide una aprobación de otro integrante antes
+  de mergear. GitHub solicita revisiones según el [`CODEOWNERS`](.github/CODEOWNERS) de la
+  rama base. Resolvé los hilos de revisión y consultá el mínimo vigente de aprobaciones
+  en la [regla `protect-def-branches`](https://github.com/felicabrera/agora/rules/18941164).
 - **CI en verde** antes de mergear. Se mergea solo con squash, y el historial de la rama
   queda lineal.
 
@@ -156,9 +157,12 @@ sube el número del medio y un arreglo, el último; la 1.0.0 es la v1.0 Lite.
 ### Promociones a `main`
 
 Cada promoción por squash deja en `main` un commit nuevo. Para que el siguiente PR de
-promoción muestre solo el diff pendiente, creá una rama temporal desde `development` y
-revisá primero las diferencias con `main`. Si hay correcciones exclusivas de `main` que
-deban conservarse, incorporalas a `development` por PR antes de preparar la promoción.
+promoción muestre solo el diff pendiente, revisá primero las diferencias entre `main`
+y `development`. Incorporá por PR a `development` las correcciones y entradas de releases
+anteriores que deban conservarse si solo están en `main`. Prepará también la nueva versión
+en `internal/version/VERSION` y `CITATION.cff`, junto con su entrada en `CHANGELOG.md`,
+mediante un PR a `development`. Cuando esos cambios estén integrados, creá la rama
+temporal de promoción desde `development`.
 
 ```sh
 git fetch origin
@@ -168,10 +172,10 @@ git merge --no-ff --no-edit -s ours origin/main
 ```
 
 El merge local registra el `main` actual como ancestro de la rama temporal y conserva
-el contenido de `development`. Prepará la versión, comprobá con
-`git diff origin/main...HEAD` que solo estén los cambios esperados y abrí el PR de esa
-rama hacia `main` para integrarlo por squash. El
-[PR #77](https://github.com/felicabrera/agora/pull/77) usa este procedimiento.
+el contenido de `development`. Usá `git diff origin/main...HEAD` para comprobar la
+versión esperada y verificar que se conserve el historial del changelog. Abrí el PR
+de esa rama hacia `main` para integrarlo por squash. El merge local de `main` en la rama
+de promoción se usó en el [PR #77](https://github.com/felicabrera/agora/pull/77).
 
 ## Seguridad
 
