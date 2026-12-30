@@ -164,19 +164,29 @@ en `internal/version/VERSION` y `CITATION.cff`, junto con su entrada en `CHANGEL
 mediante un PR a `development`. Cuando esos cambios estén integrados, creá la rama
 temporal de promoción desde `development`.
 
-```sh
-git fetch origin
-version=$(git show origin/development:internal/version/VERSION)
-git switch -c "chore/promote-v${version}" origin/development
-git diff origin/main HEAD
-git merge --no-ff --no-edit -s ours origin/main
+Ejecutá este bloque en Bash. Si falla algún comando, el bloque se detiene.
+
+```bash
+(
+  set -e
+  export LC_ALL=C
+
+  git fetch origin
+  version=$(git show origin/development:internal/version/VERSION)
+  version="${version#"${version%%[![:space:]]*}"}"
+  version="${version%"${version##*[![:space:]]}"}"
+  git switch -c "chore/promote-v${version}" origin/development
+  git diff origin/main HEAD
+  git merge --no-ff --no-edit -s ours origin/main
+)
 ```
 
 El merge local registra el `main` actual como ancestro de la rama temporal y conserva
-el contenido de `development`. Usá `git diff origin/main...HEAD` para comprobar la
-versión esperada y verificar que se conserve el historial del changelog. Publicá la
-rama con `git push -u origin HEAD` y abrí el PR de esa rama hacia `main` para integrarlo
-por squash. El merge local de `main` en la rama de promoción se usó en el
+el contenido de `development`. Una vez que el bloque termine correctamente, usá
+`git diff origin/main...HEAD` para comprobar la versión esperada y verificar que se
+conserve el historial del changelog. Publicá la rama con `git push -u origin HEAD`
+y abrí el PR de esa rama hacia `main` para integrarlo por squash. El merge local
+de `main` en la rama de promoción se usó en el
 [PR #77](https://github.com/felicabrera/agora/pull/77).
 
 ## Seguridad
