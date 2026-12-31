@@ -1,10 +1,10 @@
 # ágora/web
 
-Base del cliente web de ágora con Next.js y TypeScript. Incluye los tokens de producto v1.1, la fuente Geist, selector de tema y el componente Botón con variantes principal, secundario, texto y peligro.
+Base de la aplicación web de ágora con Next.js y TypeScript. Incluye los tokens de diseño de producto v1.1, tipografía Geist, selección de tema y el componente Botón.
 
 ## Desarrollo local
 
-Requisito: Node.js 22 y npm.
+Requisitos: Node.js 22 y npm.
 
 ```bash
 cd web
@@ -12,15 +12,23 @@ npm ci
 npm run dev
 ```
 
-Abrir http://localhost:3000/componentes.
+Abrir `http://localhost:3000/componentes`.
+
+Las fuentes Geist se incluyen en `web/public/fuentes/`, junto con la licencia OFL. No hace falta copiarlas.
 
 ## Verificaciones
 
 ```bash
 npm run lint
-npm run build
 npm run typecheck
-npm audit --audit-level=high --omit=dev
+npm run build
+npm audit
 ```
 
-La ruta `/componentes` es un catálogo para comprobar componentes y temas, no una pantalla definitiva de votación.
+El flujo `.github/workflows/nextjs-ci.yml` ejecuta las verificaciones de Next.js en las solicitudes a `development`.
+
+## Publicación
+
+La aplicación se configura con `output: 'export'` en `next.config.ts`. El comando `npm run build` genera archivos estáticos en `web/out/`, que deben publicarse con un servidor de archivos estáticos. No se utiliza `next start`.
+
+La ruta `/componentes` es un catálogo con ejemplos demostrativos, no una pantalla definitiva de votación.

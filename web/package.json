@@ -2,14 +2,13 @@
   "name": "agora-web",
   "version": "0.1.0",
   "private": true,
-  "description": "ÁGORA: base visual de votante y comisión",
+  "description": "ágora: base visual de votante y comisión",
   "engines": {
     "node": ">=20.9.0"
   },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
