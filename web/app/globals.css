@@ -1,0 +1,97 @@
+﻿@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url('/fuentes/Geist-Medium.woff2') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: Geist; src: url('/fuentes/Geist-SemiBold.woff2') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: Geist; src: url('/fuentes/Geist-Bold.woff2') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
+
+/* Medidas de la guÃ­a v1.1 y botones del HTML de referencia. */
+:root {
+  --boton-altura-escritorio: 40px;
+  --boton-altura-celular: 48px;
+  --boton-altura-grande: 56px;
+  --boton-espacio-horizontal: 20px;
+  --boton-texto-espacio-horizontal: 8px;
+  --boton-ancho-borde: 1.5px;
+  --boton-texto-escritorio: 16px;
+  --boton-texto-celular: 17px;
+  --boton-linea: 24px;
+  --boton-peso: 600;
+  --boton-deshabilitado-opacidad: .55;
+  --foco-ancho: 3px;
+  --foco-separacion: 3px;
+}
+
+/* Los roles por defecto salen de tokens-v1.1.css; se fuerzan solamente al elegir tema. */
+:root[data-tema='claro'], [data-tema='claro'].panel-tema {
+  color-scheme: light;
+  --fondo: var(--color-papel);
+  --superficie: var(--color-tinta-50);
+  --texto: var(--color-tinta-950);
+  --texto-secundario: var(--color-tinta-600);
+  --borde: var(--color-tinta-200);
+  --borde-control: var(--color-tinta-500);
+  --accion: var(--color-tinta-950);
+  --texto-accion: var(--color-papel);
+  --foco: var(--color-naranja-500);
+  --enlace: var(--color-naranja-700);
+  --color-error-texto: #B91C1C;
+  --color-error-fondo: #FEF2F2;
+
+  --color-exito-texto: #15803D;
+  --color-exito-fondo: #F0FDF4;
+  --color-alerta-texto: #A16207;
+  --color-alerta-fondo: #FEFCE8;
+  --color-info-texto: #1D4ED8;
+  --color-info-fondo: #EFF6FF;
+  --color-simulacro-texto: #6D28D9;
+  --color-simulacro-fondo: #F5F3FF;}
+:root[data-tema='oscuro'], [data-tema='oscuro'].panel-tema {
+  color-scheme: dark;
+  --fondo: var(--color-tinta-900);
+  --superficie: var(--color-tinta-800);
+  --texto: var(--color-tinta-50);
+  --texto-secundario: var(--color-tinta-400);
+  --borde: var(--color-tinta-700);
+  --borde-control: var(--color-tinta-500);
+  --accion: var(--color-tinta-50);
+  --texto-accion: var(--color-tinta-900);
+  --foco: var(--color-naranja-400);
+  --enlace: var(--color-naranja-400);
+  --color-error-texto: #F87171;
+  --color-error-fondo: #332325;
+
+  --color-exito-texto: #4ADE80;
+  --color-exito-fondo: #1E3027;
+  --color-alerta-texto: #FACC15;
+  --color-alerta-fondo: #332E1A;
+  --color-info-texto: #60A5FA;
+  --color-info-fondo: #212936;
+  --color-simulacro-texto: #A78BFA;
+  --color-simulacro-fondo: #292636;}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: var(--espacio-0); background: var(--fondo); color: var(--texto); font-family: var(--fuente-texto); }
+a { color: var(--enlace); text-underline-offset: var(--espacio-1); }
+a:focus-visible, select:focus-visible { outline: var(--foco-ancho) solid var(--foco); outline-offset: var(--foco-separacion); }
+.pagina { min-height: 100vh; max-width: 1100px; margin-inline: auto; padding: var(--espacio-5); }
+.cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--espacio-5); padding-bottom: var(--espacio-5); border-bottom: 1px solid var(--borde); }
+.marca img { display: block; width: 160px; height: auto; }
+.logo-oscuro { display: none !important; }
+:root[data-tema='oscuro'] .logo-claro { display: none !important; }
+:root[data-tema='oscuro'] .logo-oscuro { display: block !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema='claro']):not([data-tema='oscuro']) .logo-claro { display: none !important; }
+  :root:not([data-tema='claro']):not([data-tema='oscuro']) .logo-oscuro { display: block !important; }
+}
+.control-tema { display: flex; align-items: center; gap: var(--espacio-3); }
+.control-tema select { min-height: var(--boton-altura-escritorio); border: 1px solid var(--borde-control); border-radius: var(--radio-control); background: var(--fondo); color: var(--texto); font: inherit; padding-inline: var(--espacio-3); }
+main { padding-block: var(--espacio-6); }
+.pie { border-top: 1px solid var(--borde); color: var(--texto-secundario); font-size: var(--boton-texto-escritorio); padding-top: var(--espacio-5); }
+h1 { font-size: 40px; line-height: 46px; font-weight: 700; letter-spacing: -0.03em; margin-top: 0; }
+h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.025em; }
+.introduccion { color: var(--texto-secundario); line-height: 1.5; }
+.muestras { display: grid; gap: var(--espacio-5); }
+.fila-botones { display: flex; align-items: center; gap: var(--espacio-3); flex-wrap: wrap; }
+.etiqueta { font-weight: 600; margin-bottom: var(--espacio-3); }
+.vista-doble { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--espacio-5); }
+.panel-tema { padding: var(--espacio-5); border-radius: var(--radio-tarjeta); border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
+@media (max-width: 600px) { .pagina { padding: var(--espacio-4); } .fila-botones > button { width: 100%; min-width: 0; } }

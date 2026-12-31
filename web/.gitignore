@@ -1,0 +1,13 @@
+
+# Dependencias
+node_modules/
+
+# Archivos generados por Next.js
+.next/
+out/
+
+# Archivos temporales de TypeScript
+*.tsbuildinfo
+
+# Configuración local
+.env*.local
