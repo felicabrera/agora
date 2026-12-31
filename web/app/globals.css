@@ -1,9 +1,9 @@
-﻿@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Medium.woff2') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-SemiBold.woff2') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Bold.woff2') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
 
-/* Medidas de la guÃ­a v1.1 y botones del HTML de referencia. */
+/* Medidas de la guía v1.1 y botones del HTML de referencia. */
 :root {
   --boton-altura-escritorio: 40px;
   --boton-altura-celular: 48px;
@@ -95,3 +95,53 @@ h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02
 .vista-doble { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--espacio-5); }
 .panel-tema { padding: var(--espacio-5); border-radius: var(--radio-tarjeta); border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
 @media (max-width: 600px) { .pagina { padding: var(--espacio-4); } .fila-botones > button { width: 100%; min-width: 0; } }
+
+/* Componentes de la segunda tarjeta — medidas basadas en guía v1.1 y HTML. */
+:root {
+  --campo-altura-escritorio: 40px;
+  --campo-altura-celular: 48px;
+  --campo-altura-grande: 56px;
+  --campo-etiqueta-tamano: 14px;
+  --campo-etiqueta-linea: 20px;
+  --campo-espacio-horizontal: 12px;
+  --campo-borde-ancho: 1.5px;
+  --campo-texto: 16px;
+  --campo-texto-linea: 24px;
+  --campo-ayuda-tamano: 14px;
+  --campo-ayuda-linea: 20px;
+  --aviso-espacio-vertical: 14px;
+  --aviso-espacio-horizontal: 16px;
+  --aviso-borde-ancho: 1.5px;
+  --aviso-icono: 24px;
+  --aviso-texto: 16px;
+  --aviso-linea: 24px;
+  --progreso-altura: 32px;
+  --progreso-borde-ancho: 1.5px;
+  --progreso-borde-actual: 2px;
+  --progreso-texto: 14px;
+  --progreso-linea: 20px;
+}
+/* Los estados de los ejemplos han de respetar el tema de cada columna,
+   incluso cuando el sistema operativo esté usando el otro tema. */
+:root[data-tema='claro'], .preview-claro {
+  --color-exito-texto: #15803D; --color-exito-fondo: #F0FDF4;
+  --color-alerta-texto: #A16207; --color-alerta-fondo: #FEFCE8;
+  --color-info-texto: #1D4ED8; --color-info-fondo: #EFF6FF;
+}
+:root[data-tema='oscuro'], .preview-oscuro {
+  --color-exito-texto: #4ADE80; --color-exito-fondo: #1E3027;
+  --color-alerta-texto: #FACC15; --color-alerta-fondo: #332E1A;
+  --color-info-texto: #60A5FA; --color-info-fondo: #212936;
+}
+@media (prefers-color-scheme: dark) {
+  .preview-claro {
+    --color-exito-texto: #15803D; --color-exito-fondo: #F0FDF4;
+    --color-alerta-texto: #A16207; --color-alerta-fondo: #FEFCE8;
+    --color-info-texto: #1D4ED8; --color-info-fondo: #EFF6FF;
+  }
+}
+/* Separación coherente con la guía para el muestrario de componentes. */
+.muestras > section { display: grid; gap: var(--espacio-3); min-width: 0; }
+.muestras > section > h3 { margin: 0; font-size: var(--aviso-texto); line-height: var(--aviso-linea); }
+.muestras > section > div > .etiqueta { margin-top: 0; }
+.muestras-avisos { display: grid; gap: var(--espacio-3); }
