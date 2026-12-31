@@ -1,9 +1,9 @@
-@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+﻿@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Medium.woff2') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-SemiBold.woff2') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Bold.woff2') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
 
-/* Medidas de la guía v1.1 y botones del HTML de referencia. */
+/* Medidas de la guÃ­a v1.1 y botones del HTML de referencia. */
 :root {
   --boton-altura-escritorio: 40px;
   --boton-altura-celular: 48px;
@@ -73,7 +73,7 @@ body { margin: var(--espacio-0); background: var(--fondo); color: var(--texto); 
 a { color: var(--enlace); text-underline-offset: var(--espacio-1); }
 a:focus-visible, select:focus-visible { outline: var(--foco-ancho) solid var(--foco); outline-offset: var(--foco-separacion); }
 .pagina { min-height: 100vh; max-width: 1100px; margin-inline: auto; padding: var(--espacio-5); }
-.cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--espacio-5); padding-bottom: var(--espacio-5); border-bottom: 1px dotted var(--borde); }
+.cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--espacio-5); padding-bottom: var(--espacio-5); border-bottom: 1px solid var(--borde); }
 .marca img { display: block; width: 160px; height: auto; }
 .logo-oscuro { display: none !important; }
 :root[data-tema='oscuro'] .logo-claro { display: none !important; }
@@ -85,7 +85,7 @@ a:focus-visible, select:focus-visible { outline: var(--foco-ancho) solid var(--f
 .control-tema { display: flex; align-items: center; gap: var(--espacio-3); }
 .control-tema select { min-height: var(--boton-altura-escritorio); border: 1px solid var(--borde-control); border-radius: var(--radio-control); background: var(--fondo); color: var(--texto); font: inherit; padding-inline: var(--espacio-3); }
 main { padding-block: var(--espacio-6); }
-.pie { border-top: 1px dotted var(--borde); color: var(--texto-secundario); font-size: var(--boton-texto-escritorio); padding-top: var(--espacio-5); }
+.pie { border-top: 1px solid var(--borde); color: var(--texto-secundario); font-size: var(--boton-texto-escritorio); padding-top: var(--espacio-5); }
 h1 { font-size: 40px; line-height: 46px; font-weight: 700; letter-spacing: -0.03em; margin-top: 0; }
 h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.025em; }
 .introduccion { color: var(--texto-secundario); line-height: 1.5; }
