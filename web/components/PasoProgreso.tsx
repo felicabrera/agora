@@ -1,4 +1,4 @@
-﻿import styles from './PasoProgreso.module.css'
+import styles from './PasoProgreso.module.css'
 
 export interface PasoProgresoProps {
   pasos: readonly string[]
@@ -6,13 +6,13 @@ export interface PasoProgresoProps {
   className?: string
 }
 
-/** Indicador informativo; no actÃºa como navegaciÃ³n ni como botones. */
+/** Indicador informativo; no actúa como navegación ni como botones. */
 export function PasoProgreso({ pasos, actual, className = '' }: PasoProgresoProps) {
   if (pasos.length === 0) return null
   const indice = Math.min(Math.max(Math.trunc(actual) || 1, 1), pasos.length)
   return (
     <div className={`${styles.progreso} ${className}`.trim()}
-      role="group" aria-label="Progreso de la votaciÃ³n">
+      role="group" aria-label="Progreso de la votación">
       <ol className={styles.lista}>
         {pasos.map((paso, i) => {
           const numero = i + 1
@@ -27,7 +27,7 @@ export function PasoProgreso({ pasos, actual, className = '' }: PasoProgresoProp
           )
         })}
       </ol>
-      <p className={styles.leyenda}>Paso {indice} de {pasos.length} Â· {pasos[indice - 1]}</p>
+      <p className={styles.leyenda}>Paso {indice} de {pasos.length} · {pasos[indice - 1]}</p>
     </div>
   )
 }

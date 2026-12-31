@@ -1,9 +1,9 @@
-﻿@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url('/fuentes/Geist-Regular.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Medium.woff2') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-SemiBold.woff2') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
 @font-face { font-family: Geist; src: url('/fuentes/Geist-Bold.woff2') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
 
-/* Medidas de la guÃ­a v1.1 y botones del HTML de referencia. */
+/* Medidas de la guía v1.1 y botones del HTML de referencia. */
 :root {
   --boton-altura-escritorio: 40px;
   --boton-altura-celular: 48px;
@@ -96,7 +96,7 @@ h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02
 .panel-tema { padding: var(--espacio-5); border-radius: var(--radio-tarjeta); border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
 @media (max-width: 600px) { .pagina { padding: var(--espacio-4); } .fila-botones > button { width: 100%; min-width: 0; } }
 
-/* Componentes de la segunda tarjeta â€” medidas basadas en guÃ­a v1.1 y HTML. */
+/* Componentes de la segunda tarjeta — medidas basadas en guía v1.1 y HTML. */
 :root {
   --campo-altura-escritorio: 40px;
   --campo-altura-celular: 48px;
@@ -122,7 +122,7 @@ h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02
   --progreso-linea: 20px;
 }
 /* Los estados de los ejemplos han de respetar el tema de cada columna,
-   incluso cuando el sistema operativo estÃ© usando el otro tema. */
+   incluso cuando el sistema operativo esté usando el otro tema. */
 :root[data-tema='claro'], .preview-claro {
   --color-exito-texto: #15803D; --color-exito-fondo: #F0FDF4;
   --color-alerta-texto: #A16207; --color-alerta-fondo: #FEFCE8;
@@ -140,7 +140,7 @@ h2 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02
     --color-info-texto: #1D4ED8; --color-info-fondo: #EFF6FF;
   }
 }
-/* SeparaciÃ³n coherente con la guÃ­a para el muestrario de componentes. */
+/* Separación coherente con la guía para el muestrario de componentes. */
 .muestras > section { display: grid; gap: var(--espacio-3); min-width: 0; }
 .muestras > section > h3 { margin: 0; font-size: var(--aviso-texto); line-height: var(--aviso-linea); }
 .muestras > section > div > .etiqueta { margin-top: 0; }

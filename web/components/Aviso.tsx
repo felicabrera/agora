@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import styles from './Aviso.module.css'
 
 export type TipoAviso = 'informacion' | 'exito' | 'advertencia' | 'error'
@@ -10,7 +10,7 @@ export interface AvisoProps {
   className?: string
 }
 
-/** SÃ­mbolos SVG con el trazo de 2 px y la retÃ­cula 24 de la guÃ­a. */
+/** Símbolos SVG con el trazo de 2 px y la retícula 24 de la guía. */
 function IconoEstado({ tipo }: { tipo: TipoAviso }) {
   return (
     <svg aria-hidden="true" focusable="false" className={styles.icono}
