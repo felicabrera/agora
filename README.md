@@ -126,6 +126,22 @@ $ make test-race     # corrección criptográfica, con race detector
 $ make lint          # golangci-lint v2
 ```
 
+## Cómo contribuir
+
+- **Ramas desde `development`**, con un PR de vuelta a `development`. `main` solo recibe
+  lo que ya pasó por `development`.
+- **Conventional Commits en español**, en los commits y en el título del PR:
+  `tipo(scope): descripción`, por ejemplo `feat(crypto/ballot): …` o `ci: …`.
+- **El PR usa la plantilla** ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
+  Si toca `crypto/`, se responde el ítem de portabilidad y E/S, y en todos los casos se
+  revisa contra las decisiones de [`docs/architecture.md`](docs/architecture.md).
+- **Review de otro integrante.** El equipo pide una aprobación de otro integrante antes
+  de mergear. GitHub solicita revisiones según el [`CODEOWNERS`](.github/CODEOWNERS) de la
+  rama base. Resolvé los hilos de revisión y consultá el mínimo vigente de aprobaciones
+  en la [regla `protect-def-branches`](https://github.com/felicabrera/agora/rules/18941164).
+- **CI en verde** antes de mergear. Se mergea solo con squash, y el historial de la rama
+  queda lineal.
+
 ## Versiones
 
 Versionado semántico. La versión vive en `internal/version/VERSION` y sube en cada
@@ -137,6 +153,56 @@ Los Releases empiezan en `v0.2.0`; `v0.1.0` figura solo en el CHANGELOG. `develo
 publica releases. `/health` devuelve la versión y el commit que corre, con el formato de
 [docs/health.md](docs/health.md). Mientras la versión sea 0.x, una funcionalidad nueva
 sube el número del medio y un arreglo, el último; la 1.0.0 es la v1.0 Lite.
+
+### Promociones a `main`
+
+Cada promoción por squash deja en `main` un commit nuevo. Para que el siguiente PR de
+promoción muestre solo el diff pendiente, revisá primero las diferencias entre `main`
+y `development`. Incorporá por PR a `development` las correcciones y entradas de releases
+anteriores que deban conservarse si solo están en `main`. Prepará también la nueva versión
+en `internal/version/VERSION` y `CITATION.cff`, junto con su entrada en `CHANGELOG.md`,
+mediante un PR a `development`. Cuando esos cambios estén integrados, creá la rama
+temporal de promoción desde `development`.
+
+Ejecutá este bloque en Bash con el árbol de trabajo limpio. Si falla algún comando,
+el bloque se detiene.
+
+```bash
+(
+  set -e
+  export LC_ALL=C
+
+  git fetch origin \
+    refs/heads/development:refs/remotes/origin/development \
+    refs/heads/main:refs/remotes/origin/main
+  version=$(git show origin/development:internal/version/VERSION)
+  version="${version#"${version%%[![:space:]]*}"}"
+  version="${version%"${version##*[![:space:]]}"}"
+  git switch -c "chore/promote-v${version}" origin/development
+  git diff origin/main HEAD
+  git merge --no-ff --no-edit -s ours origin/main
+)
+```
+
+Si falla `git merge` después de crear la rama temporal, usá `git status` para confirmar
+que estás en esa rama y ver si hay un merge en curso. Si lo hay, ejecutá `git merge --abort`
+antes de continuar. Corregí la causa del fallo y, con el árbol de trabajo limpio, salí de
+la rama temporal y borrala con `git branch -d`. Este ejemplo usa la versión `0.5.0`.
+
+```bash
+git switch --detach origin/development &&
+  git branch -d chore/promote-v0.5.0
+```
+
+Usá el nombre de la rama temporal que acabás de crear. Si Git rechaza el borrado,
+revisá los commits de la rama antes de continuar. Cuando se borre la rama, volvé a
+ejecutar el bloque de promoción.
+
+El merge local registra el `main` actual como ancestro de la rama temporal y conserva
+el contenido de `development`. Una vez que el bloque termine correctamente, usá
+`git diff origin/main...HEAD` para comprobar la versión esperada y verificar que se
+conserve el historial del changelog. Publicá la rama con `git push -u origin HEAD`
+y abrí el PR de esa rama hacia `main` para integrarlo por squash.
 
 ## Seguridad
 

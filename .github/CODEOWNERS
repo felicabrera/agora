@@ -1,8 +1,7 @@
 # CODEOWNERS for ÁGORA
 #
-# The `protect-def-branches` ruleset has `require_code_owner_review` enabled, so
-# every path listed here requires approval from at least one of its owners before
-# merging. The paths below mark where the impact of a mistake is highest.
+# GitHub uses this file to request reviews for changes to owned paths.
+# The paths below mark where the impact of a mistake is highest.
 
 # Default owners for the whole repository.
 *                       @felicabrera @Stefano936 @Luciavazquez01
