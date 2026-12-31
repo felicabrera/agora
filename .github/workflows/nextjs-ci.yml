@@ -1,0 +1,69 @@
+name: Next.js CI
+
+# Same approach as go-ci.yml: no `paths:` filters, the job always runs and
+# detects internally whether a Next.js app exists in `web/`. If it does not, the
+# job reports success without running any analysis. Third-party actions are
+# pinned by commit SHA, with the readable tag kept as a comment.
+on:
+  pull_request:
+    branches: [development, main]
+  push:
+    branches: [development, main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Detect Next.js app
+        id: detect
+        run: |
+          if [ -f web/package.json ]; then
+            echo "has_web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_web=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No web/package.json found; the job reports success without running analysis."
+          fi
+
+      - name: Setup Node
+        if: steps.detect.outputs.has_web == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: ./web
+        run: npm ci --ignore-scripts
+
+      - name: Lint
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: ./web
+        run: npm run lint
+
+      - name: Build
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: ./web
+        run: npm run build
+
+      # Type checking runs after the build, not before it. Next generates
+      # `next-env.d.ts` during the build and that file is gitignored, so a
+      # `tsc --noEmit` on a fresh checkout would type-check against a source tree
+      # the build has not finished preparing.
+      - name: Type check
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: ./web
+        run: npm run typecheck
+
+      - name: npm audit (dependency vulnerabilities)
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: ./web
+        run: npm audit --audit-level=high --omit=dev
